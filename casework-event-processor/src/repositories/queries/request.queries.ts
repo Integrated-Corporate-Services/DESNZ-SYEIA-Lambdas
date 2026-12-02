@@ -10,7 +10,7 @@ RETURNING further_information_request_id`;
 
 export const LOCK_FURTHER_INFORMATION_REQUEST_BY_EXTERNAL_ID = `SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::text, 0))`;
 
-export const FIND_FURTHER_INFORMATION_REQUEST_BY_EXTERNAL_ID = `SELECT further_information_request_id, deadline_at::text AS deadline_at, request_text FROM further_information_request
+export const FIND_FURTHER_INFORMATION_REQUEST_BY_EXTERNAL_ID = `SELECT further_information_request_id, deadline_at::text AS deadline_at, request_text, salesforce_request_id FROM further_information_request
 WHERE application_id = $1
   AND salesforce_fir_id = $2
 LIMIT 1`;

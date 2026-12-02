@@ -10,7 +10,7 @@ import {
 export type CreateRequestResult =
   | { requestId: string; outcome: 'created' }
   | { requestId: string; outcome: 'unchanged' }
-  | { requestId: string; outcome: 'updated'; previousDeadline: string; deadline: string };
+  | { requestId: string; outcome: 'updated'; changedFields: ('deadline_at' | 'request_text')[]; previousDeadline: string; deadline: string };
 
 export async function createRequest(
   client: PoolClient,
@@ -24,11 +24,16 @@ export async function createRequest(
     further_information_request_id: string;
     deadline_at: string;
     request_text: string;
+    salesforce_request_id: string | null;
   }>(FIND_FURTHER_INFORMATION_REQUEST_BY_EXTERNAL_ID, [applicationId, command.salesforceFirId]);
   const row = existing.rows[0];
   if (row) {
     const requestId = row.further_information_request_id;
-    if (row.deadline_at === command.deadlineAt && row.request_text === command.question) {
+    const changedFields: ('deadline_at' | 'request_text')[] = [];
+    if (row.deadline_at !== command.deadlineAt) changedFields.push('deadline_at');
+    if (row.request_text !== command.question) changedFields.push('request_text');
+    const requestIdChanged = !!command.salesforceRequestId && command.salesforceRequestId !== row.salesforce_request_id;
+    if (changedFields.length === 0 && !requestIdChanged) {
       return { requestId, outcome: 'unchanged' };
     }
     await client.query(UPDATE_FURTHER_INFORMATION_REQUEST, [
@@ -37,9 +42,12 @@ export async function createRequest(
       command.question,
       command.salesforceRequestId ?? null,
     ]);
+    // An id-only change is persisted but is not an amendment, so it raises no audit or notification.
+    if (changedFields.length === 0) return { requestId, outcome: 'unchanged' };
     return {
       requestId,
       outcome: 'updated',
+      changedFields,
       previousDeadline: row.deadline_at,
       deadline: command.deadlineAt as string,
     };

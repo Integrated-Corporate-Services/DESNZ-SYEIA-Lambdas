@@ -32,9 +32,14 @@ export async function createRequestInTransaction(
     correlationId,
     ...(created.outcome === 'updated'
       ? {
-          previousValues: { deadline_at: created.previousDeadline },
-          newValues: { deadline_at: created.deadline },
-          changeSummary: { fields_updated: ['deadline_at'] },
+          // Request text is never written to the audit trail, only the fact that it changed.
+          ...(created.changedFields.includes('deadline_at')
+            ? {
+                previousValues: { deadline_at: created.previousDeadline },
+                newValues: { deadline_at: created.deadline },
+              }
+            : {}),
+          changeSummary: { fields_updated: created.changedFields },
         }
       : {}),
     metadata: {
@@ -64,7 +69,13 @@ export async function createRequestInTransaction(
   }
 
   // A notification failure also rolls back the FIR and inbox row, so the event is retried rather than committed undelivered.
-  const delivered = await notifyFurtherInformationRequest(client, applicationId, requestId, command.recipientType, isUpdate);
+  const delivered = await notifyFurtherInformationRequest(
+    client,
+    applicationId,
+    requestId,
+    command.recipientType,
+    isUpdate ? (command.audit?.sourceEventId ?? `${command.deadlineAt}`) : undefined,
+  );
   for (const recipient of delivered?.recipients ?? []) {
     await insertAuditEvent(client, {
       eventCategory: 'notification',
@@ -81,7 +92,7 @@ export async function createRequestInTransaction(
         channel: 'in_app',
         notification_type: delivered!.type,
         reference_type: delivered!.referenceType,
-        reference_id: requestId,
+        reference_id: delivered!.referenceId,
         organisation_id: recipient.organisationId,
       },
     });

@@ -25,7 +25,7 @@ export async function markApplicationFurtherInformationRequested(
 // Wording matches the backend's furtherInformationRequest.content.ts.
 function buildMessage(recipientType: string, desnzRef: string, updated: boolean): string {
   if (updated) {
-    return `The further information request for application ${desnzRef} has been updated. Check the new deadline.`;
+    return `The further information request for application ${desnzRef} has been updated. Check the details.`;
   }
   return recipientType === 'LANDOWNER' || recipientType === 'OBJECTOR'
     ? `A further information request for application ${desnzRef} has been sent to the landowner.`
@@ -36,6 +36,7 @@ export interface DeliveredNotification {
   notificationId: string;
   type: string;
   referenceType: string;
+  referenceId: string;
   recipients: { userId: string; organisationId: string; newValues: Record<string, unknown> }[];
 }
 
@@ -45,7 +46,8 @@ export async function notifyFurtherInformationRequest(
   applicationId: string,
   requestId: string,
   recipientType: string,
-  updated = false,
+  // Set for an amendment: each one gets its own notification, and a retry of the same event reuses it.
+  amendmentKey?: string,
 ): Promise<DeliveredNotification | null> {
   const { rows } = await client.query<{ desnzRef: string | null; userId: string | null; organisationId: string | null }>(
     FIND_APPLICANT_CONTACT,
@@ -55,14 +57,16 @@ export async function notifyFurtherInformationRequest(
   const recipients = rows.filter((row) => row.userId && row.organisationId);
   if (!desnzRef || recipients.length === 0) return null;
 
+  const updated = amendmentKey !== undefined;
   const notificationType = updated ? UPDATED_NOTIFICATION_TYPE : NOTIFICATION_TYPE;
-  const { rows: created } = await client.query<{ notification_id: string }>(INSERT_NOTIFICATION, [
+  const { rows: created } = await client.query<{ notification_id: string; referenceId: string }>(INSERT_NOTIFICATION, [
     notificationType,
     updated ? UPDATED_NOTIFICATION_TITLE : NOTIFICATION_TITLE,
     buildMessage(recipientType, desnzRef, updated),
     NOTIFICATION_REFERENCE_TYPE,
     requestId,
     applicationId,
+    amendmentKey ?? null,
   ]);
   const notificationId = created[0].notification_id;
   const { rows: added } = await client.query<{
@@ -78,6 +82,7 @@ export async function notifyFurtherInformationRequest(
     notificationId,
     type: notificationType,
     referenceType: NOTIFICATION_REFERENCE_TYPE,
+    referenceId: created[0].referenceId,
     recipients: added ?? [],
   };
 }
