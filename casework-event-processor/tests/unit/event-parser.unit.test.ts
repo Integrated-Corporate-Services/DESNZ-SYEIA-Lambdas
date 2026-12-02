@@ -22,7 +22,7 @@ function bodyWith(payload: Record<string, unknown> = {}) {
         CreatedById: '005001',
         CreatedDate: '2026-09-27T10:00:00.000Z',
         Payload__c: JSON.stringify({
-          requestId: 'REQ-001',
+          firId: 'a0YdO000000XyZ1UAK',
           recipientType: 'APPLICANT',
           responseDueDate: '2026-10-15',
           message: 'Please provide information',
@@ -44,7 +44,7 @@ describe('parseSqsMessage', () => {
         payload: {
           Type_of_Application__c: 'NWL',
           CreatedById: '005Ae00000LSGkEIAX',
-          Payload__c: '{\n  "requestId" : "FIR-0126",\n  "responseDueDate" : "2026-10-28",\n  "message" : "need docs"\n}',
+          Payload__c: '{\n  "firId" : "a0YdO000000XyZ1UAK",\n  "responseDueDate" : "2026-10-28",\n  "message" : "need docs"\n}',
           CreatedDate: '2026-10-27T17:31:36.565Z',
           Case__c: 'a03Ae00001EwLjaIAF',
           AWS_Application_Id__c: '2694fd70-424a-4129-87bf-f5c490fa01e2',
@@ -67,7 +67,7 @@ describe('parseSqsMessage', () => {
       caseId: 'a03Ae00001EwLjaIAF',
       createdById: '005Ae00000LSGkEIAX',
       payload: {
-        requestId: 'FIR-0126',
+        salesforceFirId: 'a0YdO000000XyZ1UAK',
         recipientType: 'APPLICANT',
         responseDueDate: '2026-10-28',
         message: 'need docs',
@@ -94,7 +94,7 @@ describe('parseSqsMessage', () => {
       caseId: '500001',
       createdById: '005001',
       payload: {
-        requestId: 'REQ-001',
+        salesforceFirId: 'a0YdO000000XyZ1UAK',
         recipientType: 'APPLICANT',
         responseDueDate: '2026-10-15',
         message: 'Please provide information',
@@ -110,7 +110,7 @@ describe('parseSqsMessage', () => {
     ['a message over 5000 characters', { message: 'x'.repeat(5001) }],
   ])('rejects %s as a non-retryable payload error', (_label, override) => {
     const payload = {
-      requestId: 'REQ-001',
+      firId: 'a0YdO000000XyZ1UAK',
       recipientType: 'APPLICANT',
       responseDueDate: '2026-10-15',
       message: 'Please provide information',
@@ -127,7 +127,7 @@ describe('parseSqsMessage', () => {
     ['a blank recipientType', { recipientType: '   ' }],
   ])('rejects %s instead of defaulting to APPLICANT', (_label, override) => {
     const payload = {
-      requestId: 'REQ-001',
+      firId: 'a0YdO000000XyZ1UAK',
       responseDueDate: '2026-10-15',
       message: 'Please provide information',
       ...override,
@@ -139,13 +139,13 @@ describe('parseSqsMessage', () => {
   });
 
   it('maps a LANDOWNER recipientType to OBJECTOR', () => {
-    const payload = { requestId: 'REQ-001', recipientType: 'Landowner', responseDueDate: '2026-10-15', message: 'Please provide information' };
+    const payload = { firId: 'a0YdO000000XyZ1UAK', recipientType: 'Landowner', responseDueDate: '2026-10-15', message: 'Please provide information' };
 
     expect(parseSqsMessage(bodyWith({ Payload__c: JSON.stringify(payload) }), parserConfig).payload.recipientType).toBe('OBJECTOR');
   });
 
   it('reads recipient_Type__c from the Salesforce detail payload', () => {
-    const payload = { requestId: 'REQ-001', responseDueDate: '2026-10-15', message: 'Please provide information' };
+    const payload = { firId: 'a0YdO000000XyZ1UAK', responseDueDate: '2026-10-15', message: 'Please provide information' };
 
     const parsed = parseSqsMessage(
       bodyWith({ Payload__c: JSON.stringify(payload), recipient_Type__c: 'Landowner' }),
@@ -157,7 +157,7 @@ describe('parseSqsMessage', () => {
 
   it('defaults recipientType to APPLICANT when none is sent', () => {
     const payload = {
-      requestId: 'REQ-001',
+      firId: 'a0YdO000000XyZ1UAK',
       responseDueDate: '2026-10-15',
       message: 'Please provide information',
     };
@@ -169,7 +169,7 @@ describe('parseSqsMessage', () => {
 
   it('normalises recipientType case', () => {
     const payload = {
-      requestId: 'REQ-001',
+      firId: 'a0YdO000000XyZ1UAK',
       recipientType: 'objector',
       responseDueDate: '2026-10-15',
       message: 'Please provide information',

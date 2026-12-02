@@ -14,7 +14,8 @@ export const SUPPORTED_EVENT_TYPES = [
 export type SupportedEventType = (typeof SUPPORTED_EVENT_TYPES)[number];
 
 export interface FurtherInformationRequestPayload {
-  requestId: string;
+  salesforceFirId: string;
+  salesforceRequestId: string | null;
   recipientType: string;
   responseDueDate: string;
   message: string;

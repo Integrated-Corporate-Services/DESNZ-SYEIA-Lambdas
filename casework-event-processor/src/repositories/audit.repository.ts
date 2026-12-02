@@ -6,7 +6,7 @@ const ACTOR_ID = 'casework-event-processor';
 
 export interface AuditEventInput {
   eventCategory: 'data_access' | 'application' | 'notification';
-  eventType: 'data.created' | 'status_changed' | 'notification_sent';
+  eventType: 'data.created' | 'data.updated' | 'status_changed' | 'notification_sent';
   action: 'create' | 'update';
   resourceType: string;
   resourceId: string;

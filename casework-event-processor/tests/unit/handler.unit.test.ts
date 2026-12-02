@@ -32,7 +32,7 @@ function validBody(): string {
         CreatedById: '005001',
         CreatedDate: '2026-09-27T10:00:00.000Z',
         Payload__c: JSON.stringify({
-          requestId: 'REQ-001',
+          firId: 'a0YdO000000XyZ1UAK',
           typeOfInformation: 'APPLICANT',
           responseDueDate: '2026-10-15',
           message: 'Please provide information',
@@ -118,10 +118,10 @@ describe('event processor handler', () => {
         '550e8400-e29b-41d4-a716-446655440000',
         'Please provide information',
         '2026-10-15',
-        'REQ-001',
-        'external-event-relay',
         new Date('2026-09-27T10:00:00.000Z'),
         'APPLICANT',
+        'a0YdO000000XyZ1UAK',
+        null,
       ],
     );
     expect(query).toHaveBeenCalledWith(

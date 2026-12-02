@@ -15,9 +15,9 @@ WHERE a.application_id = $1`;
 
 export const INSERT_NOTIFICATION = `INSERT INTO in_app_notification
 (type, title, message, reference_type, reference_id, application_id)
-VALUES ($1, $2, $3, $4, $5, $6)
+VALUES ($1, $2, $3, $4, CASE WHEN $7::text IS NULL THEN $5::uuid ELSE md5($5::text || ':' || $7::text)::uuid END, $6)
 ON CONFLICT (type, reference_type, reference_id) DO UPDATE SET type = EXCLUDED.type
-RETURNING notification_id`;
+RETURNING notification_id, reference_id AS "referenceId"`;
 
 // Returns only the recipients added now, with their new row for the audit trail.
 export const INSERT_NOTIFICATION_RECIPIENTS = `INSERT INTO in_app_notification_recipient
