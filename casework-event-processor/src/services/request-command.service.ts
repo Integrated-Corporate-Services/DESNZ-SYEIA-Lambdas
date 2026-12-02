@@ -15,32 +15,40 @@ export async function createRequestInTransaction(
   command: CreateRequestCommand,
 ): Promise<{ requestId: string }> {
   const created = await createRequest(client, applicationId, command);
-  if (!created.created) return { requestId: created.requestId };
+  if (created.outcome === 'unchanged') return { requestId: created.requestId };
   const { requestId } = created;
+  const isUpdate = created.outcome === 'updated';
   const correlationId = command.audit?.correlationId ?? null;
 
   // Audit writes are not best-effort: a failure rolls the event back so it is retried, as in the backend.
   await insertAuditEvent(client, {
     eventCategory: 'data_access',
-    eventType: 'data.created',
-    action: 'create',
+    eventType: isUpdate ? 'data.updated' : 'data.created',
+    action: isUpdate ? 'update' : 'create',
     resourceType: 'further_information_request',
     resourceId: requestId,
     parentResourceType: 'application',
     parentResourceId: applicationId,
     correlationId,
+    ...(created.outcome === 'updated'
+      ? {
+          previousValues: { deadline_at: created.previousDeadline },
+          newValues: { deadline_at: created.deadline },
+          changeSummary: { fields_updated: ['deadline_at'] },
+        }
+      : {}),
     metadata: {
       recipientType: command.recipientType,
-      externalRequestId: command.externalRequestId ?? null,
+      salesforceFirId: command.salesforceFirId,
+      salesforceRequestId: command.salesforceRequestId ?? null,
       sourceEventId: command.audit?.sourceEventId,
       caseId: command.audit?.caseId ?? null,
       applicationType: command.audit?.applicationType,
-      raisedBySource: command.raisedBySource,
     },
   });
 
-  const previousStatus = await markApplicationFurtherInformationRequested(client, applicationId);
-  if (previousStatus !== FIR_STATUS) {
+  const previousStatus = isUpdate ? null : await markApplicationFurtherInformationRequested(client, applicationId);
+  if (!isUpdate && previousStatus !== FIR_STATUS) {
     await insertAuditEvent(client, {
       eventCategory: 'application',
       eventType: 'status_changed',
@@ -56,7 +64,7 @@ export async function createRequestInTransaction(
   }
 
   // A notification failure also rolls back the FIR and inbox row, so the event is retried rather than committed undelivered.
-  const delivered = await notifyFurtherInformationRequest(client, applicationId, requestId, command.recipientType);
+  const delivered = await notifyFurtherInformationRequest(client, applicationId, requestId, command.recipientType, isUpdate);
   for (const recipient of delivered?.recipients ?? []) {
     await insertAuditEvent(client, {
       eventCategory: 'notification',

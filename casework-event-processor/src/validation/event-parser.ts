@@ -86,9 +86,11 @@ function parseFurtherInformationRequestPayload(
   detailPayload: Record<string, unknown>,
 ): FurtherInformationRequestPayload {
   return {
-    requestId: asString(payload.requestId, 'INVALID_FURTHER_INFORMATION_REQUEST_PAYLOAD', 'requestId is required'),
     recipientType: parseRecipientType(payload, detailPayload),
-    responseDueDate: parseResponseDueDate(payload.responseDueDate),
+    salesforceFirId: asString(payload.firId, 'INVALID_FURTHER_INFORMATION_REQUEST_PAYLOAD', 'firId is required'),
+    salesforceRequestId: asOptionalString(payload.requestId),
+    // Salesforce sends the deadline as FIR_Requested_Deadline.
+    responseDueDate: parseResponseDueDate(payload.responseDueDate ?? payload.FIR_Requested_Deadline),
     message: parseMessage(payload.message),
   };
 }

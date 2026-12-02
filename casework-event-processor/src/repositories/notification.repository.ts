@@ -9,6 +9,8 @@ import {
 
 const NOTIFICATION_TYPE = 'FURTHER_INFORMATION_REQUESTED';
 const NOTIFICATION_TITLE = 'Further information requested';
+const UPDATED_NOTIFICATION_TYPE = 'FURTHER_INFORMATION_REQUEST_UPDATED';
+const UPDATED_NOTIFICATION_TITLE = 'Further information request updated';
 const NOTIFICATION_REFERENCE_TYPE = 'further_information_request';
 
 export async function markApplicationFurtherInformationRequested(
@@ -21,7 +23,10 @@ export async function markApplicationFurtherInformationRequested(
 }
 
 // Wording matches the backend's furtherInformationRequest.content.ts.
-function buildMessage(recipientType: string, desnzRef: string): string {
+function buildMessage(recipientType: string, desnzRef: string, updated: boolean): string {
+  if (updated) {
+    return `The further information request for application ${desnzRef} has been updated. Check the new deadline.`;
+  }
   return recipientType === 'LANDOWNER' || recipientType === 'OBJECTOR'
     ? `A further information request for application ${desnzRef} has been sent to the landowner.`
     : `You have received a further information request for application ${desnzRef}.`;
@@ -40,6 +45,7 @@ export async function notifyFurtherInformationRequest(
   applicationId: string,
   requestId: string,
   recipientType: string,
+  updated = false,
 ): Promise<DeliveredNotification | null> {
   const { rows } = await client.query<{ desnzRef: string | null; userId: string | null; organisationId: string | null }>(
     FIND_APPLICANT_CONTACT,
@@ -49,10 +55,11 @@ export async function notifyFurtherInformationRequest(
   const recipients = rows.filter((row) => row.userId && row.organisationId);
   if (!desnzRef || recipients.length === 0) return null;
 
+  const notificationType = updated ? UPDATED_NOTIFICATION_TYPE : NOTIFICATION_TYPE;
   const { rows: created } = await client.query<{ notification_id: string }>(INSERT_NOTIFICATION, [
-    NOTIFICATION_TYPE,
-    NOTIFICATION_TITLE,
-    buildMessage(recipientType, desnzRef),
+    notificationType,
+    updated ? UPDATED_NOTIFICATION_TITLE : NOTIFICATION_TITLE,
+    buildMessage(recipientType, desnzRef, updated),
     NOTIFICATION_REFERENCE_TYPE,
     requestId,
     applicationId,
@@ -69,7 +76,7 @@ export async function notifyFurtherInformationRequest(
   ]);
   return {
     notificationId,
-    type: NOTIFICATION_TYPE,
+    type: notificationType,
     referenceType: NOTIFICATION_REFERENCE_TYPE,
     recipients: added ?? [],
   };
