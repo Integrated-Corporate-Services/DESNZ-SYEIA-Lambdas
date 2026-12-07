@@ -10,9 +10,9 @@ export async function handleFurtherInformationRequest(
     question: event.payload.message,
     recipientType: event.payload.recipientType,
     deadlineAt: event.payload.responseDueDate,
-    raisedBySource: 'external-event-relay',
     createdAt: event.createdDate ?? undefined,
-    externalRequestId: event.payload.requestId,
+    salesforceFirId: event.payload.salesforceFirId,
+    salesforceRequestId: event.payload.salesforceRequestId,
     audit: {
       sourceEventId: event.sourceEventId,
       correlationId: event.correlationId,

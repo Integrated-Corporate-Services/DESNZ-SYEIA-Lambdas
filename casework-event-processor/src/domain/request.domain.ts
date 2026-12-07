@@ -9,8 +9,8 @@ export interface CreateRequestCommand {
   question: string;
   recipientType: string;
   deadlineAt?: string;
-  externalRequestId?: string | null;
-  raisedBySource: string;
+  salesforceFirId: string;
+  salesforceRequestId?: string | null;
   createdAt?: Date;
   audit?: RequestAuditContext;
 }
