@@ -19,3 +19,5 @@ export const LOG_MESSAGES = {
   EVENT_FATAL: 'Event marked as fatal',
   EVENT_RETRYABLE_FAILURE: 'Retryable failure occurred',
 } as const;
+
+export const PAYMENT_PENDING_SALESFORCE_STATUS = 'PROCESSING_ADDITIONAL_PAYMENT';

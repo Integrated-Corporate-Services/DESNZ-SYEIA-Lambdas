@@ -1,8 +1,14 @@
 import { EventError } from '../errors';
+import { PAYMENT_PENDING_SALESFORCE_STATUS } from '../constants';
 import type { ParserConfig } from '../config/parser-config';
-import type { AdditionalPaymentReceivedPayload, ParsedAdditionalPaymentReceivedEvent } from '../types';
+import type { AdditionalPaymentRequestPayload, ParsedAdditionalPaymentRequestEvent } from '../types';
 
 const ADDITIONAL_PAYMENT_EVENT_DETAIL_TYPE = 'Additional_Payment_Event__e';
+const ADDITIONAL_PAYMENT_REQUEST = 'ADDITIONAL_PAYMENT_REQUEST';
+const PAYLOAD_ERROR = 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD';
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+// Dots are excluded from domain labels so each character matches only one way, avoiding polynomial backtracking
+const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 function fail(message: string, code: string): never {
   throw new EventError(message, code, false);
@@ -47,23 +53,55 @@ function parseCreatedDate(value: unknown): Date | null {
   return parsed;
 }
 
-function parseAmount(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    return fail('amount must be a positive number (in pence)', 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD');
+function parseAmountPayable(value: unknown): number {
+  const isPositive = typeof value === 'number' && Number.isFinite(value) && value > 0;
+  const pence = isPositive ? Math.round(value * 100) : 0;
+  // The rounded pence must be positive too, so tiny amounts such as 0.000000001 are not stored as zero
+  if (!isPositive || pence <= 0 || Math.abs(value * 100 - pence) > 1e-6) {
+    return fail('amountPayable must be a positive amount in pounds with at most 2 decimal places', PAYLOAD_ERROR);
   }
   return value;
 }
 
-function parseAdditionalPaymentReceivedPayload(payload: Record<string, unknown>): AdditionalPaymentReceivedPayload {
+function parseRequestedDate(value: unknown): string {
+  const date = asString(value, PAYLOAD_ERROR, 'requestedDate is required');
+  const parsed = new Date(date);
+  // JavaScript rolls nonexistent dates (2026-02-30) forward, so the parsed date must round-trip to the input
+  if (!ISO_DATE.test(date) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    return fail('requestedDate must be a valid YYYY-MM-DD date', PAYLOAD_ERROR);
+  }
+  return date;
+}
+
+function parseAdditionalPaymentRequestPayload(payload: Record<string, unknown>): AdditionalPaymentRequestPayload {
+  const email = asString(payload.applicantContactEmail, PAYLOAD_ERROR, 'applicantContactEmail is required');
+  if (!EMAIL.test(email)) {
+    return fail('applicantContactEmail must be a valid email address', PAYLOAD_ERROR);
+  }
+
+  const currency = asString(payload.currency, PAYLOAD_ERROR, 'currency is required');
+  if (currency !== 'GBP') {
+    return fail(`Unsupported currency: ${currency}`, PAYLOAD_ERROR);
+  }
+
+  const paymentStatus = asString(payload.paymentStatus, PAYLOAD_ERROR, 'paymentStatus is required');
+  if (paymentStatus !== PAYMENT_PENDING_SALESFORCE_STATUS) {
+    return fail(`Unsupported paymentStatus: ${paymentStatus}`, PAYLOAD_ERROR);
+  }
+
   return {
-    paymentId: asString(payload.paymentId, 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD', 'paymentId is required'),
-    paymentReference: asString(payload.paymentReference, 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD', 'paymentReference is required'),
-    amount: parseAmount(payload.amount),
-    description: asString(payload.description, 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD', 'description is required'),
+    paymentRequestId: asString(payload.paymentRequestId, PAYLOAD_ERROR, 'paymentRequestId is required'),
+    recipientType: asString(payload.recipientType, PAYLOAD_ERROR, 'recipientType is required'),
+    applicantContactEmail: email,
+    amountPayable: parseAmountPayable(payload.amountPayable),
+    currency,
+    requestedDate: parseRequestedDate(payload.requestedDate),
+    invoiceDescription: asString(payload.invoiceDescription, PAYLOAD_ERROR, 'invoiceDescription is required'),
+    paymentStatus,
   };
 }
 
-export function parseSqsMessage(body: string, config: ParserConfig): ParsedAdditionalPaymentReceivedEvent {
+export function parseSqsMessage(body: string, config: ParserConfig): ParsedAdditionalPaymentRequestEvent {
   let parsedBody: unknown;
   try {
     parsedBody = JSON.parse(body);
@@ -93,11 +131,11 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedAddit
   // Additional_Payment_Event__e carries no Event_Type__c or Schema_Version__c; its detail-type says what it is.
   const isAdditionalPaymentEvent = detailType === ADDITIONAL_PAYMENT_EVENT_DETAIL_TYPE;
   const eventType = asString(
-    detailPayload.Event_Type__c ?? (isAdditionalPaymentEvent ? 'ADDITIONAL_PAYMENT_RECEIVED' : undefined),
+    detailPayload.Event_Type__c ?? (isAdditionalPaymentEvent ? ADDITIONAL_PAYMENT_REQUEST : undefined),
     'MISSING_EVENT_TYPE',
     'Event_Type__c is required',
   );
-  if (eventType !== 'ADDITIONAL_PAYMENT_RECEIVED') {
+  if (eventType !== ADDITIONAL_PAYMENT_REQUEST) {
     return fail(`Unsupported event type: ${eventType}`, 'UNSUPPORTED_EVENT_TYPE');
   }
 
@@ -136,6 +174,6 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedAddit
     caseId: asOptionalString(detailPayload.Case_Id__c ?? detailPayload.Case__c),
     createdById: asOptionalString(detailPayload.CreatedById),
     createdDate: parseCreatedDate(detailPayload.CreatedDate),
-    payload: parseAdditionalPaymentReceivedPayload(payload),
+    payload: parseAdditionalPaymentRequestPayload(payload),
   };
 }
