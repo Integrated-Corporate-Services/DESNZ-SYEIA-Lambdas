@@ -7,7 +7,8 @@ const ADDITIONAL_PAYMENT_EVENT_DETAIL_TYPE = 'Additional_Payment_Event__e';
 const ADDITIONAL_PAYMENT_REQUEST = 'ADDITIONAL_PAYMENT_REQUEST';
 const PAYLOAD_ERROR = 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD';
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Dots are excluded from domain labels so each character matches only one way, avoiding polynomial backtracking
+const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 function fail(message: string, code: string): never {
   throw new EventError(message, code, false);
@@ -54,7 +55,9 @@ function parseCreatedDate(value: unknown): Date | null {
 
 function parseAmountPayable(value: unknown): number {
   const isPositive = typeof value === 'number' && Number.isFinite(value) && value > 0;
-  if (!isPositive || Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) {
+  const pence = isPositive ? Math.round(value * 100) : 0;
+  // The rounded pence must be positive too, so tiny amounts such as 0.000000001 are not stored as zero
+  if (!isPositive || pence <= 0 || Math.abs(value * 100 - pence) > 1e-6) {
     return fail('amountPayable must be a positive amount in pounds with at most 2 decimal places', PAYLOAD_ERROR);
   }
   return value;
@@ -62,7 +65,9 @@ function parseAmountPayable(value: unknown): number {
 
 function parseRequestedDate(value: unknown): string {
   const date = asString(value, PAYLOAD_ERROR, 'requestedDate is required');
-  if (!ISO_DATE.test(date) || Number.isNaN(new Date(date).getTime())) {
+  const parsed = new Date(date);
+  // JavaScript rolls nonexistent dates (2026-02-30) forward, so the parsed date must round-trip to the input
+  if (!ISO_DATE.test(date) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
     return fail('requestedDate must be a valid YYYY-MM-DD date', PAYLOAD_ERROR);
   }
   return date;

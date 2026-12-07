@@ -49,10 +49,14 @@ describe('parseSqsMessage', () => {
 
   it.each([
     ['amountPayable', 0],
+    ['amountPayable', 0.000000001],
     ['amountPayable', 12.345],
     ['currency', 'USD'],
     ['requestedDate', '08/09/2026'],
+    ['requestedDate', '2026-02-30'],
     ['applicantContactEmail', 'not-an-email'],
+    ['applicantContactEmail', `a@${'.'.repeat(50000)}!`],
+    ['applicantContactEmail', 'alex@applicant..co.uk'],
     ['paymentStatus', 'PAID'],
     ['paymentRequestId', ''],
   ])('rejects an invalid %s (%p)', (field, value) => {
