@@ -8,21 +8,26 @@ export interface AdditionalPaymentEventRow {
 }
 
 export const SUPPORTED_EVENT_TYPES = [
-  'ADDITIONAL_PAYMENT_RECEIVED',
+  'ADDITIONAL_PAYMENT_REQUEST',
 ] as const;
 
 export type SupportedEventType = (typeof SUPPORTED_EVENT_TYPES)[number];
 
-export interface AdditionalPaymentReceivedPayload {
-  paymentId: string;
-  paymentReference: string;
-  amount: number;
-  description: string;
+export interface AdditionalPaymentRequestPayload {
+  paymentRequestId: string;
+  recipientType: string;
+  applicantContactEmail: string;
+  // Pounds as sent by Salesforce; converted to pence on write.
+  amountPayable: number;
+  currency: string;
+  requestedDate: string;
+  invoiceDescription: string;
+  paymentStatus: string;
 }
 
-export interface ParsedAdditionalPaymentReceivedEvent {
+export interface ParsedAdditionalPaymentRequestEvent {
   sourceEventId: string;
-  eventType: 'ADDITIONAL_PAYMENT_RECEIVED';
+  eventType: 'ADDITIONAL_PAYMENT_REQUEST';
   schemaVersion: string;
   applicationId: string;
   applicationType: string;
@@ -30,10 +35,10 @@ export interface ParsedAdditionalPaymentReceivedEvent {
   caseId: string | null;
   createdById: string | null;
   createdDate: Date | null;
-  payload: AdditionalPaymentReceivedPayload;
+  payload: AdditionalPaymentRequestPayload;
 }
 
-export type ParsedEvent = ParsedAdditionalPaymentReceivedEvent;
+export type ParsedEvent = ParsedAdditionalPaymentRequestEvent;
 
 export interface FatalSqsMessage {
   eventId: string;
