@@ -53,9 +53,9 @@ class SqsRepository {
         QueueUrl: fatalQueueUrl,
         MessageBody: JSON.stringify(msg),
         MessageAttributes: {
-          eventId: {
+          reference: {
             DataType: 'String',
-            StringValue: msg.eventId,
+            StringValue: msg.reference || 'unknown',
           },
           reason: {
             DataType: 'String',
@@ -66,7 +66,7 @@ class SqsRepository {
     );
 
     logger.debug('Published fatal message', {
-      eventId: msg.eventId,
+      reference: msg.reference,
       reason: msg.reason,
     });
   }
