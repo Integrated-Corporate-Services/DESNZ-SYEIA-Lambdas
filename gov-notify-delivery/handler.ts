@@ -4,6 +4,7 @@ import { FatalEventError } from './src/errors';
 import { sqsRepository } from './src/repositories/sqs.repository';
 import { createDefaultEmailDeliveryService } from './src/services/emailDelivery.service';
 import type { DeliveryOutcome, NotifyEmailMessage } from './src/types';
+import { errorMessage } from './src/util/common';
 import { createLogger } from './src/util/logger';
 import { parseNotifyEmailMessage } from './src/validators/notifyEmailMessage.validator';
 
@@ -13,10 +14,6 @@ export type RecordResult = 'DONE' | 'RETRY';
 
 export interface EmailDeliverer {
   deliver(message: NotifyEmailMessage): Promise<DeliveryOutcome>;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export async function processRecord(record: SQSRecord, deliverer: EmailDeliverer): Promise<RecordResult> {

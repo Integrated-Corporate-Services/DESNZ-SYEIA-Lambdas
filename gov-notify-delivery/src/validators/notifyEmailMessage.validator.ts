@@ -1,14 +1,11 @@
 import { DELIVERY_DEFAULTS, MESSAGE_CHANNEL, MESSAGE_SCHEMA_VERSION, SUPPORTED_ENTITY_TYPES } from '../constants';
 import { FatalEventError } from '../errors';
 import type { NotifyEmailMessage } from '../types';
+import { isPlainObject } from '../util/common';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REQUIRED_STRINGS = ['templateId', 'templateName', 'reference', 'purposeCode', 'entityType'] as const;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;

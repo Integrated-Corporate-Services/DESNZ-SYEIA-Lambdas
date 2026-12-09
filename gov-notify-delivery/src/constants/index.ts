@@ -10,12 +10,21 @@ export const EMAIL_STATUS = {
   PENDING: 'pending',
   SENDING: 'sending',
   PERMANENT_FAILURE: 'permanent-failure',
+  TEMPORARY_FAILURE: 'temporary-failure',
+  TECHNICAL_FAILURE: 'technical-failure',
 } as const;
 
 export const FAILURE_CODE = {
   PERMANENT: 'PERM_FAIL',
   TEMPORARY: 'TEMP_FAIL',
   NOT_ELIGIBLE: 'NOT_ELIGIBLE',
+  MESSAGE_MISMATCH: 'MESSAGE_MISMATCH',
+} as const;
+
+export const PAYMENT_RULES = {
+  SUCCESSFUL_STATUSES: ['success', 'completed'],
+  BANK_TRANSFER_PROVIDERS: ['bacs', 'bank_transfer'],
+  UNUSABLE_STATUSES: ['failed', 'cancelled', 'refunded'],
 } as const;
 
 export const APPLICATION_STATUS_NOT_ELIGIBLE = ['DRAFT', 'WITHDRAWN'] as const;
