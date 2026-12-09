@@ -11,7 +11,7 @@ export const EMAIL_NOTIFICATION_QUERIES = {
 
   CLAIM_FOR_SENDING: `
     WITH current_row AS (
-      SELECT notification_id, status AS previous_status
+      SELECT notification_id, status AS previous_status, COALESCE(retry_count, 0) AS previous_attempts
       FROM email_notifications
       WHERE client_reference = $1
       FOR UPDATE
@@ -25,11 +25,14 @@ export const EMAIL_NOTIFICATION_QUERIES = {
     WHERE e.notification_id = current_row.notification_id
       AND e.notify_id IS NULL
       AND (
-        current_row.previous_status = '${EMAIL_STATUS.PENDING}'
+        current_row.previous_status IS NULL
+        OR current_row.previous_status IN (
+          '${EMAIL_STATUS.PENDING}', '${EMAIL_STATUS.TEMPORARY_FAILURE}', '${EMAIL_STATUS.TECHNICAL_FAILURE}'
+        )
         OR (current_row.previous_status = '${EMAIL_STATUS.SENDING}'
             AND e.updated_at < NOW() - make_interval(mins => $2))
       )
-    RETURNING e.notification_id, current_row.previous_status`,
+    RETURNING current_row.previous_status, current_row.previous_attempts`,
 
   MARK_SENT: `
     UPDATE email_notifications
@@ -39,7 +42,15 @@ export const EMAIL_NOTIFICATION_QUERIES = {
         sent_at = NOW(),
         error_message = NULL,
         failure_code = NULL
-    WHERE client_reference = $1`,
+    WHERE client_reference = $1
+      AND notify_id IS NULL`,
+
+  RECORD_PROBLEM: `
+    UPDATE email_notifications
+    SET error_message = $2,
+        failure_code = $3
+    WHERE client_reference = $1
+      AND notify_id IS NULL`,
 
   RELEASE_FOR_RETRY: `
     UPDATE email_notifications
@@ -71,16 +82,20 @@ export function emailNotificationRepository(pool: Pool) {
     },
 
     async claimForSending(reference: string, claimTimeoutMinutes: number): Promise<ClaimResult | null> {
-      const { rows } = await pool.query<{ notification_id: string; previous_status: string | null }>(
+      const { rows } = await pool.query<{ previous_status: string | null; previous_attempts: number | string }>(
         EMAIL_NOTIFICATION_QUERIES.CLAIM_FOR_SENDING,
         [reference, claimTimeoutMinutes],
       );
       const row = rows[0];
-      return row ? { notificationId: row.notification_id, previousStatus: row.previous_status } : null;
+      return row ? { previousStatus: row.previous_status, previousAttempts: Number(row.previous_attempts) } : null;
     },
 
     async markSent(reference: string, notifyId: string): Promise<void> {
       await pool.query(EMAIL_NOTIFICATION_QUERIES.MARK_SENT, [reference, notifyId]);
+    },
+
+    async recordProblem(reference: string, errorMessage: string, failureCode: string): Promise<void> {
+      await pool.query(EMAIL_NOTIFICATION_QUERIES.RECORD_PROBLEM, [reference, truncate(errorMessage), failureCode]);
     },
 
     async releaseForRetry(reference: string, errorMessage: string, failureCode: string): Promise<void> {

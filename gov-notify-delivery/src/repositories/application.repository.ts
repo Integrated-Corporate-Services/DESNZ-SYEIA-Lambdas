@@ -1,16 +1,24 @@
 import type { Pool } from 'pg';
+import { PAYMENT_RULES } from '../constants';
 import type { ApplicationEligibility } from '../types';
+
+function sqlList(values: readonly string[]): string {
+  return values.map((value) => `'${value}'`).join(', ');
+}
 
 export const APPLICATION_QUERIES = {
   FIND_SUBMISSION_ELIGIBILITY: `
     SELECT UPPER(a.status) AS status,
            EXISTS (
              SELECT 1 FROM payment p
-             WHERE p.application_id = a.application_id AND LOWER(p.status) = 'success'
+             WHERE p.application_id = a.application_id
+               AND LOWER(p.status) IN (${sqlList(PAYMENT_RULES.SUCCESSFUL_STATUSES)})
            ) AS has_successful_payment,
            EXISTS (
              SELECT 1 FROM payment p
-             WHERE p.application_id = a.application_id AND LOWER(p.provider) = 'bacs'
+             WHERE p.application_id = a.application_id
+               AND LOWER(p.provider) IN (${sqlList(PAYMENT_RULES.BANK_TRANSFER_PROVIDERS)})
+               AND LOWER(COALESCE(p.status, '')) NOT IN (${sqlList(PAYMENT_RULES.UNUSABLE_STATUSES)})
            ) AS has_bank_transfer_payment
     FROM application a
     WHERE a.application_id = $1`,

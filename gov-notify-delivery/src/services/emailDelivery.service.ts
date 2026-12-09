@@ -13,10 +13,19 @@ import {
   emailNotificationRepository,
   type EmailNotificationRepository,
 } from '../repositories/emailNotification.repository';
-import type { ApplicationEligibility, DeliveryOutcome, EmailNotificationRow, NotifyEmailMessage } from '../types';
+import type {
+  ApplicationEligibility,
+  ClaimResult,
+  DeliveryOutcome,
+  EmailNotificationRow,
+  NotifyEmailMessage,
+} from '../types';
+import { errorMessage, isPlainObject } from '../util/common';
 import { createLogger } from '../util/logger';
 
 const logger = createLogger('emailDelivery.service');
+
+const AUTHENTICATION_FAILED = 403;
 
 export interface NotifyGateway {
   sendEmail(templateId: string, emailAddress: string, personalisation: Record<string, unknown>, reference: string): Promise<string>;
@@ -35,14 +44,6 @@ function normaliseEmail(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export function notEligibleReason(eligibility: ApplicationEligibility | null): string | null {
   if (!eligibility) return 'Application not found';
   if ((APPLICATION_STATUS_NOT_ELIGIBLE as readonly string[]).includes(eligibility.status)) {
@@ -54,14 +55,16 @@ export function notEligibleReason(eligibility: ApplicationEligibility | null): s
   return null;
 }
 
-function assertMessageMatchesRecord(message: NotifyEmailMessage, record: EmailNotificationRow): void {
+function mismatchedFields(message: NotifyEmailMessage, record: EmailNotificationRow): string[] {
   const mismatched: string[] = [];
   if (record.template_id !== message.templateId) mismatched.push('templateId');
   if (normaliseEmail(record.recipient_email) !== normaliseEmail(message.emailAddress)) mismatched.push('emailAddress');
   if (record.entity_id && record.entity_id !== message.entityId) mismatched.push('entityId');
-  if (mismatched.length > 0) {
-    throw new FatalEventError(`Message does not match the email record: ${mismatched.join(', ')}`);
-  }
+  return mismatched;
+}
+
+function mayAlreadyBeSent(claim: ClaimResult): boolean {
+  return claim.previousStatus === EMAIL_STATUS.SENDING || claim.previousAttempts > 0;
 }
 
 export function createEmailDeliveryService(deps: EmailDeliveryDependencies) {
@@ -78,10 +81,20 @@ export function createEmailDeliveryService(deps: EmailDeliveryDependencies) {
     }
   }
 
-  async function sendThroughNotify(
-    message: NotifyEmailMessage,
-    record: EmailNotificationRow,
-  ): Promise<string> {
+  async function rejectMismatchedMessage(message: NotifyEmailMessage, fields: string[]): Promise<never> {
+    const reason = `Queue message does not match the email record: ${fields.join(', ')}`;
+    try {
+      await deps.emails.recordProblem(message.reference, reason, FAILURE_CODE.MESSAGE_MISMATCH);
+    } catch (error) {
+      logger.error('Could not record the mismatch on the email record', {
+        reference: message.reference,
+        error: errorMessage(error),
+      });
+    }
+    throw new FatalEventError(reason);
+  }
+
+  async function sendThroughNotify(message: NotifyEmailMessage, record: EmailNotificationRow): Promise<string> {
     const personalisation = isPlainObject(record.personalisation) ? record.personalisation : message.personalisation;
     try {
       return await deps.notify.sendEmail(record.template_id, record.recipient_email, personalisation, message.reference);
@@ -90,6 +103,11 @@ export function createEmailDeliveryService(deps: EmailDeliveryDependencies) {
       if (details.kind === 'PERMANENT') {
         await deps.emails.markPermanentFailure(message.reference, details.message, FAILURE_CODE.PERMANENT);
         throw new FatalEventError(`GOV.UK Notify rejected the email (HTTP ${details.statusCode}): ${details.message}`);
+      }
+      if (details.statusCode === AUTHENTICATION_FAILED) {
+        logger.error('GOV.UK Notify rejected the API key; check the Notify key configuration. Emails will retry and then wait on the DLQ for redrive', {
+          reference: message.reference,
+        });
       }
       await releaseQuietly(message.reference, details.message);
       throw new RetryableProcessingError(
@@ -123,22 +141,24 @@ export function createEmailDeliveryService(deps: EmailDeliveryDependencies) {
       logger.info('Email already marked as a permanent failure; nothing to do', { reference, correlationId });
       return 'ALREADY_FINAL';
     }
-    assertMessageMatchesRecord(message, record);
+    const mismatched = mismatchedFields(message, record);
+    if (mismatched.length > 0) {
+      return rejectMismatchedMessage(message, mismatched);
+    }
 
-    const eligibility = await deps.applications.findSubmissionEligibility(message.entityId);
-    const reason = notEligibleReason(eligibility);
+    const claim = await deps.emails.claimForSending(reference, claimTimeoutMinutes);
+    if (!claim) {
+      throw new RetryableProcessingError('Email record could not be claimed; it is being sent elsewhere or is not ready');
+    }
+
+    const reason = notEligibleReason(await deps.applications.findSubmissionEligibility(message.entityId));
     if (reason) {
       await deps.emails.markPermanentFailure(reference, reason, FAILURE_CODE.NOT_ELIGIBLE);
       logger.warn('Email not sent: application is not eligible', { reference, correlationId, reason });
       return 'NOT_ELIGIBLE';
     }
 
-    const claim = await deps.emails.claimForSending(reference, claimTimeoutMinutes);
-    if (!claim) {
-      throw new RetryableProcessingError('Email is being sent by another invocation');
-    }
-
-    if (claim.previousStatus === EMAIL_STATUS.SENDING) {
+    if (mayAlreadyBeSent(claim)) {
       const existingId = await findAlreadySentId(reference);
       if (existingId) {
         await deps.emails.markSent(reference, existingId);

@@ -26,8 +26,8 @@ export interface EmailNotificationRow {
 }
 
 export interface ClaimResult {
-  notificationId: string;
   previousStatus: string | null;
+  previousAttempts: number;
 }
 
 export interface ApplicationEligibility {
@@ -36,12 +36,7 @@ export interface ApplicationEligibility {
   hasBankTransferPayment: boolean;
 }
 
-export type DeliveryOutcome =
-  | 'SENT'
-  | 'ALREADY_SENT'
-  | 'ALREADY_FINAL'
-  | 'NOT_ELIGIBLE'
-  | 'PERMANENT_FAILURE';
+export type DeliveryOutcome = 'SENT' | 'ALREADY_SENT' | 'ALREADY_FINAL' | 'NOT_ELIGIBLE';
 
 export interface FatalSqsMessage {
   reference: string | null;
