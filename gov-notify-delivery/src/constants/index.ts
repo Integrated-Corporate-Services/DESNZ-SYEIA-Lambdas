@@ -1,44 +1,34 @@
-/**
- * Application Constants
- */
+export const MESSAGE_SCHEMA_VERSION = 1;
 
-/**
- * Terminal processing statuses (cannot be reprocessed)
- */
-export const TERMINAL_STATUSES = ['PROCESSED', 'FATAL'] as const;
-
-/**
- * Processing status values
- */
-export const PROCESSING_STATUS = {
-  RECEIVED: 'RECEIVED',
-  ENQUEUING: 'ENQUEUING',
-  ENQUEUED: 'ENQUEUED',
-  PROCESSING: 'PROCESSING',
-  PROCESSED: 'PROCESSED',
-  FAILED_RETRYABLE: 'FAILED_RETRYABLE',
-  FATAL: 'FATAL',
+export const MESSAGE_CHANNEL = {
+  EMAIL: 'EMAIL',
 } as const;
 
-/**
- * Notify delivery status values
- */
-export const NOTIFY_STATUS = {
-  DELIVERED: 'delivered',
+export const SUPPORTED_ENTITY_TYPES = ['application'] as const;
+
+export const EMAIL_STATUS = {
+  PENDING: 'pending',
+  SENDING: 'sending',
   PERMANENT_FAILURE: 'permanent-failure',
-  TEMPORARY_FAILURE: 'temporary-failure',
-  TECHNICAL_FAILURE: 'technical-failure',
 } as const;
 
-/**
- * Log messages
- */
-export const LOG_MESSAGES = {
-  HANDLER_INVOCATION_START: 'Lambda handler invoked',
-  HANDLER_INVOCATION_COMPLETE: 'Lambda handler completed successfully',
-  HANDLER_INVOCATION_FAILED: 'Lambda handler failed',
-  EVENT_PROCESSED: 'Event processed successfully',
-  EVENT_SKIPPED_TERMINAL: 'Event already in terminal state',
-  EVENT_FATAL: 'Event marked as fatal',
-  EVENT_RETRYABLE_FAILURE: 'Retryable failure occurred',
+export const FAILURE_CODE = {
+  PERMANENT: 'PERM_FAIL',
+  TEMPORARY: 'TEMP_FAIL',
+  NOT_ELIGIBLE: 'NOT_ELIGIBLE',
+} as const;
+
+export const APPLICATION_STATUS_NOT_ELIGIBLE = ['DRAFT', 'WITHDRAWN'] as const;
+
+export const DELIVERY_DEFAULTS = {
+  CLAIM_TIMEOUT_MINUTES: 5,
+  NOTIFY_REQUEST_TIMEOUT_MS: 10_000,
+  NOTIFY_API_KEY_CACHE_MS: 15 * 60 * 1000,
+  ERROR_MESSAGE_MAX_LENGTH: 500,
+  REFERENCE_MAX_LENGTH: 255,
+} as const;
+
+export const DELIVERY_ENV = {
+  NOTIFY_API_KEY: 'NOTIFY_API_KEY',
+  NOTIFY_API_KEY_PARAMETER: 'NOTIFY_API_KEY_PARAMETER',
 } as const;
