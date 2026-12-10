@@ -1,66 +1,46 @@
-/**
- * Type Definitions for Notify Callback Worker Lambda
- */
-
-/**
- * Database row structure from notify_callback_event table
- */
-export interface NotifyCallbackEventRow {
-  id: string;
-  notify_notification_id: string;
-  reference: string | null;
-  notification_type: string;
-  status: string;
-  payload_json: Record<string, unknown>;
-  processing_status: string;
-  failure_reason: string | null;
-  correlation_id: string | null;
+export interface NotifyEmailMessage {
+  schemaVersion: number;
+  channel: 'EMAIL';
+  templateId: string;
+  templateName: string;
+  emailAddress: string;
+  personalisation: Record<string, unknown>;
+  reference: string;
+  purposeCode: string;
+  entityType: string;
+  entityId: string;
+  userId?: string;
+  correlationId: string;
+  requestedAt: string;
 }
 
-/**
- * Notify status types from GOV.UK Notify
- */
-export type NotifyStatus =
-  | 'delivered'
-  | 'permanent-failure'
-  | 'temporary-failure'
-  | 'technical-failure';
-
-/**
- * SQS message payload structure (from relay Lambda)
- */
-export interface NotifySqsMessage {
-  eventId: string;
-  notifyNotificationId: string;
-  status: string;
-  correlationId: string | null;
+export interface EmailNotificationRow {
+  notification_id: string;
+  client_reference: string;
+  template_id: string;
+  recipient_email: string;
+  status: string | null;
+  notify_id: string | null;
+  personalisation: Record<string, unknown> | null;
+  entity_id: string | null;
 }
 
-/**
- * Fatal message payload structure
- */
+export interface ClaimResult {
+  previousStatus: string | null;
+  previousAttempts: number;
+}
+
+export interface ApplicationEligibility {
+  status: string;
+  hasSuccessfulPayment: boolean;
+  hasBankTransferPayment: boolean;
+}
+
+export type DeliveryOutcome = 'SENT' | 'ALREADY_SENT' | 'ALREADY_FINAL' | 'NOT_ELIGIBLE';
+
 export interface FatalSqsMessage {
-  eventId: string;
-  notifyNotificationId: string;
+  reference: string | null;
+  correlationId: string | null;
   reason: string;
   originalPayload: unknown;
-}
-
-/**
- * Worker processing result
- */
-export interface WorkerResult {
-  eventId: string;
-  outcome: 'PROCESSED' | 'SKIPPED_TERMINAL' | 'FATAL' | 'RETRY';
-}
-
-/**
- * Notify Callback Event Repository Interface
- */
-export interface NotifyCallbackEventRepository {
-  findById(id: string): Promise<NotifyCallbackEventRow | null>;
-  markProcessing(id: string): Promise<void>;
-  markProcessed(id: string): Promise<void>;
-  markRetryableFailure(id: string, reason: string): Promise<void>;
-  markFatal(id: string, reason: string): Promise<void>;
 }

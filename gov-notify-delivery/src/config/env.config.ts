@@ -54,6 +54,12 @@ export function validateEnvironment(): void {
       'Missing required environment variables: NOTIFY_FATAL_QUEUE_URL (or SQS_DLQ_URL)',
     );
   }
+
+  if (!process.env.NOTIFY_API_KEY?.trim() && !process.env.NOTIFY_API_KEY_PARAMETER?.trim()) {
+    throw new Error(
+      'Missing Notify API key config: set NOTIFY_API_KEY_PARAMETER (SSM parameter name) or NOTIFY_API_KEY',
+    );
+  }
 }
 
 let cachedCredentials: { username: string; password: string } | null = null;

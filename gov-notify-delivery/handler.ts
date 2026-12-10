@@ -1,81 +1,87 @@
-import type { SQSHandler, SQSBatchResponse } from 'aws-lambda';
-import { createLogger } from './src/util/logger';
-import { RetryableProcessingError } from './src/errors';
+import type { SQSBatchResponse, SQSHandler, SQSRecord } from 'aws-lambda';
 import { getPool, validateEnvironment } from './src/config/env.config';
-import type { NotifySqsMessage } from './src/types';
+import { FatalEventError } from './src/errors';
+import { sqsRepository } from './src/repositories/sqs.repository';
+import { createDefaultEmailDeliveryService } from './src/services/emailDelivery.service';
+import type { DeliveryOutcome, NotifyEmailMessage } from './src/types';
+import { errorMessage } from './src/util/common';
+import { createLogger } from './src/util/logger';
+import { parseNotifyEmailMessage } from './src/validators/notifyEmailMessage.validator';
 
 const logger = createLogger('handler');
 
-/**
- * SQS Lambda handler with ReportBatchItemFailures
- * Triggered by notify-callbacks-queue
- * Batch size: 10 messages
- */
-export const handler: SQSHandler = async (event, context) => {
+export type RecordResult = 'DONE' | 'RETRY';
+
+export interface EmailDeliverer {
+  deliver(message: NotifyEmailMessage): Promise<DeliveryOutcome>;
+}
+
+export async function processRecord(record: SQSRecord, deliverer: EmailDeliverer): Promise<RecordResult> {
+  const messageId = record.messageId;
+  const receiveCount = Number(record.attributes?.ApproximateReceiveCount ?? 1);
+  let message: NotifyEmailMessage | undefined;
+
+  try {
+    message = parseNotifyEmailMessage(record.body);
+    const outcome = await deliverer.deliver(message);
+    logger.info('Email message processed', {
+      messageId,
+      reference: message.reference,
+      correlationId: message.correlationId,
+      outcome,
+    });
+    return 'DONE';
+  } catch (error) {
+    const context = {
+      messageId,
+      receiveCount,
+      reference: message?.reference ?? null,
+      correlationId: message?.correlationId ?? null,
+      error: errorMessage(error),
+    };
+
+    if (error instanceof FatalEventError) {
+      try {
+        await sqsRepository.publishFatalMessage({
+          reference: message?.reference ?? null,
+          correlationId: message?.correlationId ?? null,
+          reason: error.message,
+          originalPayload: record.body,
+        });
+        logger.error('Email message cannot be processed; moved to the fatal queue', context);
+        return 'DONE';
+      } catch (publishError) {
+        logger.error('Could not move the email message to the fatal queue; it will be retried', {
+          ...context,
+          publishError: errorMessage(publishError),
+        });
+        return 'RETRY';
+      }
+    }
+
+    logger.warn('Email message will be retried', context);
+    return 'RETRY';
+  }
+}
+
+export const handler: SQSHandler = async (event, context): Promise<SQSBatchResponse> => {
   context.callbackWaitsForEmptyEventLoop = false;
   validateEnvironment();
-
   const pool = await getPool();
+  const deliverer = createDefaultEmailDeliveryService(pool);
 
-  logger.info('Worker Lambda invoked', {
-    awsRequestId: context.awsRequestId,
-    recordCount: event.Records.length,
-    functionName: context.functionName,
-    functionVersion: context.functionVersion,
-  });
-
-  const batchItemFailures: { itemIdentifier: string }[] = [];
-
+  const batchItemFailures: SQSBatchResponse['batchItemFailures'] = [];
   for (const record of event.Records) {
-    const messageId = record.messageId;
-
-    try {
-      const message: NotifySqsMessage = JSON.parse(record.body);
-
-      logger.info('Worker: processing SQS message', {
-        messageId,
-        eventId: message.eventId,
-        notifyNotificationId: message.notifyNotificationId,
-        status: message.status,
-      });
-
-      /*const result = await workerService.processEvent(
-        message.eventId,
-        message.correlationId,
-        pool,
-      );*/
-
-      logger.info('Worker: message processed', {
-        messageId,
-        eventId: message.eventId,
-        /*outcome: result.outcome,*/
-      });
-    } catch (error) {
-      if (error instanceof RetryableProcessingError) {
-        logger.warn('Worker: message will be retried', {
-          messageId,
-          error: error.message,
-        });
-
-        batchItemFailures.push({ itemIdentifier: messageId });
-      } else {
-        logger.error('Worker: message failed (non-retryable)', {
-          messageId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
+    const result = await processRecord(record, deliverer);
+    if (result === 'RETRY') {
+      batchItemFailures.push({ itemIdentifier: record.messageId });
     }
   }
 
-  logger.info('Worker Lambda complete', {
+  logger.info('Email delivery batch complete', {
     awsRequestId: context.awsRequestId,
     totalRecords: event.Records.length,
-    failedRecords: batchItemFailures.length,
+    retryRecords: batchItemFailures.length,
   });
-
-  const response: SQSBatchResponse = {
-    batchItemFailures,
-  };
-
-  return response;
+  return { batchItemFailures };
 };
