@@ -9,6 +9,7 @@ export interface AdditionalPaymentEventRow {
 
 export const SUPPORTED_EVENT_TYPES = [
   'ADDITIONAL_PAYMENT_REQUEST',
+  'ADDITIONAL_PAYMENT_WITHDRAWN',
 ] as const;
 
 export type SupportedEventType = (typeof SUPPORTED_EVENT_TYPES)[number];
@@ -17,7 +18,6 @@ export interface AdditionalPaymentRequestPayload {
   paymentRequestId: string;
   recipientType: string;
   applicantContactEmail: string;
-  // Pounds as sent by Salesforce; converted to pence on write.
   amountPayable: number;
   currency: string;
   requestedDate: string;
@@ -25,9 +25,15 @@ export interface AdditionalPaymentRequestPayload {
   paymentStatus: string;
 }
 
-export interface ParsedAdditionalPaymentRequestEvent {
+export interface AdditionalPaymentWithdrawnPayload {
+  paymentRequestId: string;
+  paymentStatus: string;
+  withdrawnDate: string | null;
+  applicantContactEmail: string | null;
+}
+
+interface ParsedEventBase {
   sourceEventId: string;
-  eventType: 'ADDITIONAL_PAYMENT_REQUEST';
   schemaVersion: string;
   applicationId: string;
   applicationType: string;
@@ -35,10 +41,35 @@ export interface ParsedAdditionalPaymentRequestEvent {
   caseId: string | null;
   createdById: string | null;
   createdDate: Date | null;
+}
+
+export interface ParsedAdditionalPaymentRequestEvent extends ParsedEventBase {
+  eventType: 'ADDITIONAL_PAYMENT_REQUEST';
   payload: AdditionalPaymentRequestPayload;
 }
 
-export type ParsedEvent = ParsedAdditionalPaymentRequestEvent;
+export interface ParsedAdditionalPaymentWithdrawnEvent extends ParsedEventBase {
+  eventType: 'ADDITIONAL_PAYMENT_WITHDRAWN';
+  payload: AdditionalPaymentWithdrawnPayload;
+}
+
+export type ParsedEvent = ParsedAdditionalPaymentRequestEvent | ParsedAdditionalPaymentWithdrawnEvent;
+
+export interface NotifyEmailMessage {
+  schemaVersion: 1;
+  channel: 'EMAIL';
+  templateId: string;
+  templateName: string;
+  emailAddress: string;
+  personalisation: Record<string, unknown>;
+  reference: string;
+  purposeCode: string;
+  entityType: string;
+  entityId: string;
+  userId?: string;
+  correlationId: string;
+  requestedAt: string;
+}
 
 export interface FatalSqsMessage {
   eventId: string;

@@ -6,8 +6,9 @@ const ACTOR_ID = 'additional-payment-event-processor';
 
 export interface AuditEventInput {
   eventCategory: 'data_access' | 'application' | 'notification';
-  eventType: 'data.created' | 'status_changed' | 'notification_sent';
+  eventType: 'data.created' | 'status_changed' | 'withdrawal_ignored' | 'notification_sent';
   action: 'create' | 'update';
+  outcome?: 'success' | 'cancelled';
   resourceType: string;
   resourceId: string;
   parentResourceType?: string;
@@ -17,13 +18,11 @@ export interface AuditEventInput {
   previousValues?: Record<string, unknown>;
   newValues?: Record<string, unknown>;
   changeSummary?: Record<string, unknown>;
-  // Ids, types and counts only: never request text or names.
   metadata?: Record<string, unknown>;
 }
 
 const json = (value: unknown) => (value === undefined ? null : JSON.stringify(value));
 
-// Written through the event's transaction client so an audit failure rolls the whole event back for retry.
 export async function insertAuditEvent(client: PoolClient, event: AuditEventInput): Promise<void> {
   await client.query(INSERT_AUDIT_EVENT, [
     event.eventCategory,
@@ -36,7 +35,7 @@ export async function insertAuditEvent(client: PoolClient, event: AuditEventInpu
     event.parentResourceType ?? null,
     event.parentResourceId ?? null,
     event.action,
-    'success',
+    event.outcome ?? 'success',
     event.correlationId ?? null,
     SOURCE_SERVICE,
     json(event.previousValues),

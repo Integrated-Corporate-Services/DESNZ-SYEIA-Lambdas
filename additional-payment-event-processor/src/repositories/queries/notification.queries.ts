@@ -1,9 +1,11 @@
-// Same recipient rule as the backend's FIND_APPLICANT_CONTACT.
-export const FIND_APPLICANT_CONTACT = `SELECT a.desnz_ref AS "desnzRef", u.user_id AS "userId", uo.organisation_id AS "organisationId"
+export const FIND_APPLICANT_CONTACT = `SELECT a.desnz_ref AS "desnzRef", a.type AS "applicationType",
+  u.user_id AS "userId", uo.organisation_id AS "organisationId", p.email AS "email",
+  NULLIF(TRIM(CONCAT_WS(' ', p.first_name, p.last_name)), '') AS "fullName"
 FROM application a
 LEFT JOIN application_party ap ON ap.application_id = a.application_id
   AND ap.role = 'APPLICANT' AND ap.is_primary = TRUE
 LEFT JOIN users u ON u.user_id = COALESCE(a.assigned_to, a.created_by) AND u.status = 'ACTIVE'
+LEFT JOIN person p ON p.person_id = u.person_id
 LEFT JOIN user_organisation uo ON uo.user_id = u.user_id AND uo.organisation_id = ap.organisation_id AND uo.status = 'ACTIVE'
 WHERE a.application_id = $1`;
 
@@ -13,7 +15,6 @@ VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (type, reference_type, reference_id) DO UPDATE SET type = EXCLUDED.type
 RETURNING notification_id`;
 
-// Returns only the recipients added now, with their new row for the audit trail.
 export const INSERT_NOTIFICATION_RECIPIENTS = `INSERT INTO in_app_notification_recipient
 (notification_id, recipient_user_id, organisation_id)
 SELECT $1::uuid, target.user_id, target.organisation_id

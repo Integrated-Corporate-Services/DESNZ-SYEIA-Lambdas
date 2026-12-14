@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { insertAuditEvent } from '../repositories/audit.repository';
 import { createAdditionalPaymentRequest } from '../repositories/additional-payment-request.repository';
 import { notifyAdditionalPaymentRequest } from '../repositories/notification.repository';
+import { auditDeliveredNotification } from '../services/notification-audit.service';
 import type { ParsedAdditionalPaymentRequestEvent } from '../types';
 
 export async function handleAdditionalPaymentRequest(
@@ -12,7 +13,6 @@ export async function handleAdditionalPaymentRequest(
   const requestId = await createAdditionalPaymentRequest(client, applicationId, payload);
   if (!requestId) return;
 
-  // Audit writes are not best-effort: a failure rolls the event back so it is retried.
   await insertAuditEvent(client, {
     eventCategory: 'data_access',
     eventType: 'data.created',
@@ -33,27 +33,8 @@ export async function handleAdditionalPaymentRequest(
     },
   });
 
-  // A notification failure also rolls back the request and inbox row, so the event is retried rather than committed undelivered.
   const delivered = await notifyAdditionalPaymentRequest(client, applicationId, requestId);
-  for (const recipient of delivered?.recipients ?? []) {
-    await insertAuditEvent(client, {
-      eventCategory: 'notification',
-      eventType: 'notification_sent',
-      action: 'create',
-      resourceType: 'notification',
-      resourceId: delivered!.notificationId,
-      parentResourceType: 'application',
-      parentResourceId: applicationId,
-      subjectId: recipient.userId,
-      correlationId,
-      newValues: recipient.newValues,
-      metadata: {
-        channel: 'in_app',
-        notification_type: delivered!.type,
-        reference_type: delivered!.referenceType,
-        reference_id: requestId,
-        organisation_id: recipient.organisationId,
-      },
-    });
+  if (delivered) {
+    await auditDeliveredNotification(client, delivered, { applicationId, requestId, correlationId });
   }
 }
