@@ -14,7 +14,7 @@ const validPayload = {
   currency: 'GBP',
   requestedDate: '2026-09-08',
   invoiceDescription: 'PINS charged DESNZ for the hearing.',
-  paymentStatus: 'PROCESSING_ADDITIONAL_PAYMENT',
+  paymentStatus: 'ADDITIONAL_PAYMENT_REQUESTED',
 };
 
 function bodyWith(payload: Record<string, unknown> = {}) {
@@ -187,7 +187,7 @@ describe('parseSqsMessage withdrawals', () => {
       currency: 'GBP',
       requestedDate: '2026-09-08',
       invoiceDescription: 'Hearing costs',
-      paymentStatus: 'PROCESSING_ADDITIONAL_PAYMENT',
+      paymentStatus: 'ADDITIONAL_PAYMENT_REQUESTED',
     };
     const event = parseSqsMessage(body({}, requestPayload), config);
     expect(event).toMatchObject({ eventType: 'ADDITIONAL_PAYMENT_REQUEST', payload: requestPayload });

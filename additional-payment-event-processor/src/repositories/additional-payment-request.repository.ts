@@ -25,12 +25,9 @@ export async function createAdditionalPaymentRequest(
   const { rows } = await client.query<{ request_id: string }>(INSERT_ADDITIONAL_PAYMENT_REQUEST, [
     applicationId,
     payload.paymentRequestId,
-    payload.invoiceDescription,
     payload.requestedDate,
-    payload.currency,
     amountPence,
     JSON.stringify(items),
-    JSON.stringify(payload),
   ]);
   return rows[0]?.request_id ?? null;
 }

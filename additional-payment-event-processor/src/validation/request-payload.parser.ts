@@ -1,4 +1,4 @@
-import { PAYMENT_PENDING_SALESFORCE_STATUS } from '../constants';
+import { ADDITIONAL_PAYMENT_REQUESTED_STATUS } from '../constants';
 import type { AdditionalPaymentRequestPayload } from '../types';
 import { asString, fail, isEmail, isIsoDate } from './field-parsers';
 
@@ -33,7 +33,7 @@ export function parseRequestPayload(payload: Record<string, unknown>): Additiona
   }
 
   const paymentStatus = asString(payload.paymentStatus, PAYLOAD_ERROR, 'paymentStatus is required');
-  if (paymentStatus !== PAYMENT_PENDING_SALESFORCE_STATUS) {
+  if (paymentStatus !== ADDITIONAL_PAYMENT_REQUESTED_STATUS) {
     return fail(`Unsupported paymentStatus: ${paymentStatus}`, PAYLOAD_ERROR);
   }
 
