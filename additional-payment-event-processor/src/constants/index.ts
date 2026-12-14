@@ -19,3 +19,5 @@ export const LOG_MESSAGES = {
   EVENT_FATAL: 'Event marked as fatal',
   EVENT_RETRYABLE_FAILURE: 'Retryable failure occurred',
 } as const;
+
+export const ADDITIONAL_PAYMENT_REQUESTED_STATUS = 'ADDITIONAL_PAYMENT_REQUESTED';

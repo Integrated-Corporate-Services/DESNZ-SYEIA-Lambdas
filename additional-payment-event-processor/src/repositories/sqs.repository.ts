@@ -7,7 +7,7 @@ const logger = createLogger('sqs.repository');
 
 let _sqsClient: SQSClient | null = null;
 
-function getSqsClient(): SQSClient {
+export function getSqsClient(): SQSClient {
   if (!_sqsClient) {
     _sqsClient = new SQSClient({
       region: AWS_CONFIG.region,
