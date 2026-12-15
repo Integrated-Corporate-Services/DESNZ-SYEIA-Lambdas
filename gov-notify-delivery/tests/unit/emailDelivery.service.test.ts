@@ -35,6 +35,8 @@ function record(overrides: Partial<EmailNotificationRow> = {}): EmailNotificatio
     notify_id: null,
     personalisation: { applicant_name: 'From Record' },
     entity_id: APPLICATION_ID,
+    failure_code: null,
+    error_message: null,
     ...overrides,
   };
 }
@@ -125,6 +127,51 @@ describe('EmailDeliveryService.deliver: duplicates and finished records', () => 
 
     await expect(service.deliver(MESSAGE)).resolves.toBe('ALREADY_FINAL');
     expect(notify.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('keeps a not-eligible email final on redelivery', async () => {
+    const { emails, notify, service } = setup();
+    emails.findByReference.mockResolvedValue(
+      record({ status: 'permanent-failure', failure_code: 'NOT_ELIGIBLE', error_message: 'Application status is DRAFT' }),
+    );
+
+    await expect(service.deliver(MESSAGE)).resolves.toBe('ALREADY_FINAL');
+    expect(notify.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('fails a redelivered Notify rejection again, so publishing it to the fatal queue is retried', async () => {
+    const { emails, notify, service } = setup();
+    emails.findByReference.mockResolvedValue(
+      record({ status: 'permanent-failure', failure_code: 'PERM_FAIL', error_message: 'email_address Not a valid email address' }),
+    );
+
+    const error = await service.deliver(MESSAGE).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(FatalEventError);
+    expect(error.message).toBe('GOV.UK Notify rejected the email: email_address Not a valid email address');
+    expect(emails.claimForSending).not.toHaveBeenCalled();
+    expect(notify.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('still says the email was rejected when the stored error message is empty', async () => {
+    const { emails, service } = setup();
+    emails.findByReference.mockResolvedValue(
+      record({ status: 'permanent-failure', failure_code: 'PERM_FAIL', error_message: '' }),
+    );
+
+    await expect(service.deliver(MESSAGE)).rejects.toThrow(
+      'GOV.UK Notify rejected the email: no details were recorded',
+    );
+  });
+
+  it('reports a mismatched message for a rejected email as a mismatch, not as the Notify rejection', async () => {
+    const { emails, service } = setup();
+    emails.findByReference.mockResolvedValue(
+      record({ status: 'permanent-failure', failure_code: 'PERM_FAIL', template_id: 'other-template' }),
+    );
+
+    await expect(service.deliver(MESSAGE)).rejects.toThrow('does not match the email record: templateId');
+    expect(emails.recordProblem).toHaveBeenCalledWith(REFERENCE, expect.any(String), 'MESSAGE_MISMATCH');
   });
 
   it('retries later when another invocation holds the claim, and checks or sends nothing now', async () => {
@@ -243,6 +290,33 @@ describe('EmailDeliveryService.deliver: eligibility', () => {
     expect(emails.markPermanentFailure).toHaveBeenCalledWith(REFERENCE, expect.stringContaining(reason), 'NOT_ELIGIBLE');
     expect(emails.claimForSending).toHaveBeenCalledTimes(1);
     expect(notify.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('releases the claim and retries when the eligibility check fails', async () => {
+    const { emails, applications, notify, service } = setup();
+    applications.findSubmissionEligibility.mockRejectedValue(new Error('connection reset'));
+
+    await expect(service.deliver(MESSAGE)).rejects.toBeInstanceOf(RetryableProcessingError);
+
+    expect(emails.releaseForRetry).toHaveBeenCalledWith(REFERENCE, 'connection reset', 'TEMP_FAIL');
+    expect(notify.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('records an earlier accepted send instead of marking it not eligible when the application has since changed', async () => {
+    const { emails, applications, notify, service } = setup();
+    emails.claimForSending.mockResolvedValue({ previousStatus: 'sending', previousAttempts: 1 });
+    notify.findEmailByReference.mockResolvedValue('notify-earlier');
+    applications.findSubmissionEligibility.mockResolvedValue({
+      status: 'WITHDRAWN',
+      hasSuccessfulPayment: true,
+      hasBankTransferPayment: false,
+    });
+
+    await expect(service.deliver(MESSAGE)).resolves.toBe('ALREADY_SENT');
+
+    expect(emails.markSent).toHaveBeenCalledWith(REFERENCE, 'notify-earlier');
+    expect(emails.markPermanentFailure).not.toHaveBeenCalled();
+    expect(applications.findSubmissionEligibility).not.toHaveBeenCalled();
   });
 
   it.each([

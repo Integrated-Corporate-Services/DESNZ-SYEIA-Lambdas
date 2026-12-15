@@ -4,11 +4,19 @@ import type { NotifyEmailMessage } from '../types';
 import { isPlainObject } from '../util/common';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REQUIRED_STRINGS = ['templateId', 'templateName', 'reference', 'purposeCode', 'entityType'] as const;
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
+}
+
+export function isValidEmailAddress(value: string): boolean {
+  if (value.length === 0 || value.length > DELIVERY_DEFAULTS.EMAIL_ADDRESS_MAX_LENGTH) return false;
+  if (/\s/.test(value)) return false;
+  const at = value.indexOf('@');
+  if (at <= 0 || at !== value.lastIndexOf('@')) return false;
+  const labels = value.slice(at + 1).split('.');
+  return labels.length > 1 && labels.every((label) => label.length > 0);
 }
 
 export function parseNotifyEmailMessage(body: string): NotifyEmailMessage {
@@ -34,7 +42,7 @@ export function parseNotifyEmailMessage(body: string): NotifyEmailMessage {
   if (isNonEmptyString(raw.entityType) && !(SUPPORTED_ENTITY_TYPES as readonly string[]).includes(raw.entityType)) {
     problems.push(`entityType must be one of ${SUPPORTED_ENTITY_TYPES.join(', ')}`);
   }
-  if (typeof raw.emailAddress !== 'string' || !EMAIL_PATTERN.test(raw.emailAddress.trim())) {
+  if (typeof raw.emailAddress !== 'string' || !isValidEmailAddress(raw.emailAddress.trim())) {
     problems.push('emailAddress is not a valid email address');
   }
   if (typeof raw.entityId !== 'string' || !UUID_PATTERN.test(raw.entityId)) problems.push('entityId must be a UUID');

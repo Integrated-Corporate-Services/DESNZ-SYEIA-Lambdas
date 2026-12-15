@@ -5,7 +5,7 @@ import type { ClaimResult, EmailNotificationRow } from '../types';
 export const EMAIL_NOTIFICATION_QUERIES = {
   FIND_BY_REFERENCE: `
     SELECT notification_id, client_reference, template_id, recipient_email, status, notify_id,
-           personalisation, entity_id
+           personalisation, entity_id, failure_code, error_message
     FROM email_notifications
     WHERE client_reference = $1`,
 

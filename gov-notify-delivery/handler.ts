@@ -1,4 +1,4 @@
-import type { SQSBatchResponse, SQSHandler, SQSRecord } from 'aws-lambda';
+import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { getPool, validateEnvironment } from './src/config/env.config';
 import { FatalEventError } from './src/errors';
 import { sqsRepository } from './src/repositories/sqs.repository';
@@ -64,7 +64,7 @@ export async function processRecord(record: SQSRecord, deliverer: EmailDeliverer
   }
 }
 
-export const handler: SQSHandler = async (event, context): Promise<SQSBatchResponse> => {
+export const handler = async (event: SQSEvent, context: Context): Promise<SQSBatchResponse> => {
   context.callbackWaitsForEmptyEventLoop = false;
   validateEnvironment();
   const pool = await getPool();
