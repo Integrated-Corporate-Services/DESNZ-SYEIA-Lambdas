@@ -47,7 +47,13 @@ describe('emailNotificationRepository', () => {
     const { pool, query } = fakePool();
     await emailNotificationRepository(pool).recordProblem('ref-1', 'y'.repeat(900), 'MESSAGE_MISMATCH');
     expect(query).toHaveBeenCalledWith(EMAIL_NOTIFICATION_QUERIES.RECORD_PROBLEM, ['ref-1', 'y'.repeat(500), 'MESSAGE_MISMATCH']);
-    expect(normalised(EMAIL_NOTIFICATION_QUERIES.RECORD_PROBLEM)).not.toContain('status');
+    expect(normalised(EMAIL_NOTIFICATION_QUERIES.RECORD_PROBLEM)).not.toMatch(/SET[^]*status\s*=/i);
+  });
+
+  it('never overwrites a permanent failure when recording a problem', () => {
+    expect(normalised(EMAIL_NOTIFICATION_QUERIES.RECORD_PROBLEM)).toContain(
+      "AND (status IS NULL OR status <> 'permanent-failure')",
+    );
   });
 
   it('records the Notify id when the email is sent', async () => {

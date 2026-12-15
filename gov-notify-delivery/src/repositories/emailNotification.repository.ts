@@ -18,6 +18,7 @@ export const EMAIL_NOTIFICATION_QUERIES = {
     )
     UPDATE email_notifications e
     SET status = '${EMAIL_STATUS.SENDING}',
+        updated_at = NOW(),
         retry_count = COALESCE(e.retry_count, 0) + 1,
         error_message = NULL,
         failure_code = NULL
@@ -50,7 +51,8 @@ export const EMAIL_NOTIFICATION_QUERIES = {
     SET error_message = $2,
         failure_code = $3
     WHERE client_reference = $1
-      AND notify_id IS NULL`,
+      AND notify_id IS NULL
+      AND (status IS NULL OR status <> '${EMAIL_STATUS.PERMANENT_FAILURE}')`,
 
   RELEASE_FOR_RETRY: `
     UPDATE email_notifications
