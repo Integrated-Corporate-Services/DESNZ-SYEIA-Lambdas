@@ -51,8 +51,12 @@ export const EMAIL_NOTIFICATION_QUERIES = {
     SET error_message = $2,
         failure_code = $3
     WHERE client_reference = $1
+<<<<<<< HEAD
       AND notify_id IS NULL
       AND (status IS NULL OR status <> '${EMAIL_STATUS.PERMANENT_FAILURE}')`,
+=======
+      AND notify_id IS NULL`,
+>>>>>>> e96bc469b6cfdd5db9ae1da79ba5a92476f3c1d2
 
   RELEASE_FOR_RETRY: `
     UPDATE email_notifications

@@ -3,7 +3,8 @@ import { createLogger } from './src/util/logger';
 import { getPool, validateEnvironment } from './src/config/env.config';
 import { getParserConfig } from './src/config/parser-config';
 import { markInboxProcessed, registerInboxEvent } from './src/repositories/integration-inbox.repository';
-import { routeEvent } from './src/routing/event.router';
+import { resumePendingEmails, routeEvent } from './src/routing/event.router';
+import { publishOutboundEmails } from './src/services/outbound-email.publisher';
 import { parseSqsMessage } from './src/validation/event-parser';
 import type { Pool } from 'pg';
 
@@ -64,7 +65,7 @@ export const handler: SQSHandler = async (event, context) => {
 };
 
 async function processRecord(pool: Pool, body: string): Promise<void> {
-  logger.info('Raw Salesforce event received', { rawBody: body });
+  logger.info('Salesforce event received', { bodyLength: body.length });
   const parsedEvent = parseSqsMessage(body, getParserConfig());
   const startedAt = Date.now();
   const context = {
@@ -86,18 +87,22 @@ async function processRecord(pool: Pool, body: string): Promise<void> {
     if (!registered) {
       await client.query('ROLLBACK');
       transactionStarted = false;
+      const resumed = await resumePendingEmails(client, parsedEvent);
+      await publishOutboundEmails(resumed);
       logger.info('Duplicate event acknowledged', {
         ...context,
         processingResult: 'DUPLICATE',
+        resumedEmails: resumed.length,
         durationMs: Date.now() - startedAt,
       });
       return;
     }
 
-    await routeEvent(client, parsedEvent);
+    const outbound = await routeEvent(client, parsedEvent);
     await markInboxProcessed(client, parsedEvent.sourceEventId);
     await client.query('COMMIT');
     transactionStarted = false;
+    await publishOutboundEmails(outbound);
     logger.info('Event processed', {
       ...context,
       processingResult: 'SUCCESS',

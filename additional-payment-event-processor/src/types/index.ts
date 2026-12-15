@@ -8,21 +8,32 @@ export interface AdditionalPaymentEventRow {
 }
 
 export const SUPPORTED_EVENT_TYPES = [
-  'ADDITIONAL_PAYMENT_RECEIVED',
+  'ADDITIONAL_PAYMENT_REQUEST',
+  'ADDITIONAL_PAYMENT_WITHDRAWN',
 ] as const;
 
 export type SupportedEventType = (typeof SUPPORTED_EVENT_TYPES)[number];
 
-export interface AdditionalPaymentReceivedPayload {
-  paymentId: string;
-  paymentReference: string;
-  amount: number;
-  description: string;
+export interface AdditionalPaymentRequestPayload {
+  paymentRequestId: string;
+  recipientType: string;
+  applicantContactEmail: string;
+  amountPayable: number;
+  currency: string;
+  requestedDate: string;
+  invoiceDescription: string;
+  paymentStatus: string;
 }
 
-export interface ParsedAdditionalPaymentReceivedEvent {
+export interface AdditionalPaymentWithdrawnPayload {
+  paymentRequestId: string;
+  paymentStatus: string;
+  withdrawnDate: string | null;
+  applicantContactEmail: string | null;
+}
+
+interface ParsedEventBase {
   sourceEventId: string;
-  eventType: 'ADDITIONAL_PAYMENT_RECEIVED';
   schemaVersion: string;
   applicationId: string;
   applicationType: string;
@@ -30,10 +41,35 @@ export interface ParsedAdditionalPaymentReceivedEvent {
   caseId: string | null;
   createdById: string | null;
   createdDate: Date | null;
-  payload: AdditionalPaymentReceivedPayload;
 }
 
-export type ParsedEvent = ParsedAdditionalPaymentReceivedEvent;
+export interface ParsedAdditionalPaymentRequestEvent extends ParsedEventBase {
+  eventType: 'ADDITIONAL_PAYMENT_REQUEST';
+  payload: AdditionalPaymentRequestPayload;
+}
+
+export interface ParsedAdditionalPaymentWithdrawnEvent extends ParsedEventBase {
+  eventType: 'ADDITIONAL_PAYMENT_WITHDRAWN';
+  payload: AdditionalPaymentWithdrawnPayload;
+}
+
+export type ParsedEvent = ParsedAdditionalPaymentRequestEvent | ParsedAdditionalPaymentWithdrawnEvent;
+
+export interface NotifyEmailMessage {
+  schemaVersion: 1;
+  channel: 'EMAIL';
+  templateId: string;
+  templateName: string;
+  emailAddress: string;
+  personalisation: Record<string, unknown>;
+  reference: string;
+  purposeCode: string;
+  entityType: string;
+  entityId: string;
+  userId?: string;
+  correlationId: string;
+  requestedAt: string;
+}
 
 export interface FatalSqsMessage {
   eventId: string;

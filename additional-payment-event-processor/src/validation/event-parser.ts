@@ -1,40 +1,12 @@
-import { EventError } from '../errors';
 import type { ParserConfig } from '../config/parser-config';
-import type { AdditionalPaymentReceivedPayload, ParsedAdditionalPaymentReceivedEvent } from '../types';
+import { ADDITIONAL_PAYMENT_EVENT_TYPE } from '../constants/withdrawal.constants';
+import { SUPPORTED_EVENT_TYPES, type ParsedEvent, type SupportedEventType } from '../types';
+import { asOptionalString, asRecord, asString, fail, parseJsonRecord } from './field-parsers';
+import { parseRequestPayload } from './request-payload.parser';
+import { isWithdrawnPayload, parseWithdrawnPayload } from './withdrawn-payload.parser';
 
 const ADDITIONAL_PAYMENT_EVENT_DETAIL_TYPE = 'Additional_Payment_Event__e';
-
-function fail(message: string, code: string): never {
-  throw new EventError(message, code, false);
-}
-
-function asRecord(value: unknown, code: string, message: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return fail(message, code);
-  }
-  return value as Record<string, unknown>;
-}
-
-function asString(value: unknown, code: string, message: string): string {
-  if (typeof value !== 'string' || value.trim() === '') {
-    return fail(message, code);
-  }
-  return value;
-}
-
-function asOptionalString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value : null;
-}
-
-function parseJsonRecord(input: string, code: string, message: string): Record<string, unknown> {
-  let value: unknown;
-  try {
-    value = JSON.parse(input);
-  } catch {
-    return fail(message, code);
-  }
-  return asRecord(value, code, message);
-}
+const APPLICATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function parseCreatedDate(value: unknown): Date | null {
   const raw = asOptionalString(value);
@@ -47,23 +19,32 @@ function parseCreatedDate(value: unknown): Date | null {
   return parsed;
 }
 
-function parseAmount(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    return fail('amount must be a positive number (in pence)', 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD');
+function isSupportedEventType(value: string): value is SupportedEventType {
+  return (SUPPORTED_EVENT_TYPES as readonly string[]).includes(value);
+}
+
+function declaredEventType(declared: unknown, isAdditionalPaymentEvent: boolean): SupportedEventType | null {
+  if (declared === undefined || declared === null) {
+    if (!isAdditionalPaymentEvent) {
+      return fail('Event_Type__c is required', 'MISSING_EVENT_TYPE');
+    }
+    return null;
   }
-  return value;
+  const eventType = asString(declared, 'MISSING_EVENT_TYPE', 'Event_Type__c is required');
+  if (!isSupportedEventType(eventType)) {
+    return fail(`Unsupported event type: ${eventType}`, 'UNSUPPORTED_EVENT_TYPE');
+  }
+  return eventType;
 }
 
-function parseAdditionalPaymentReceivedPayload(payload: Record<string, unknown>): AdditionalPaymentReceivedPayload {
-  return {
-    paymentId: asString(payload.paymentId, 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD', 'paymentId is required'),
-    paymentReference: asString(payload.paymentReference, 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD', 'paymentReference is required'),
-    amount: parseAmount(payload.amount),
-    description: asString(payload.description, 'INVALID_ADDITIONAL_PAYMENT_PAYLOAD', 'description is required'),
-  };
+function resolveEventType(declared: SupportedEventType | null, payload: Record<string, unknown>): SupportedEventType {
+  if (isWithdrawnPayload(payload)) {
+    return ADDITIONAL_PAYMENT_EVENT_TYPE.WITHDRAWN;
+  }
+  return declared ?? ADDITIONAL_PAYMENT_EVENT_TYPE.REQUEST;
 }
 
-export function parseSqsMessage(body: string, config: ParserConfig): ParsedAdditionalPaymentReceivedEvent {
+export function parseSqsMessage(body: string, config: ParserConfig): ParsedEvent {
   let parsedBody: unknown;
   try {
     parsedBody = JSON.parse(body);
@@ -71,11 +52,7 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedAddit
     return fail('SQS body is not valid JSON', 'INVALID_SQS_BODY');
   }
 
-  const envelope = asRecord(
-    parsedBody,
-    'INVALID_EVENTBRIDGE_ENVELOPE',
-    'EventBridge envelope must be an object',
-  );
+  const envelope = asRecord(parsedBody, 'INVALID_EVENTBRIDGE_ENVELOPE', 'EventBridge envelope must be an object');
   const detailType = asString(envelope['detail-type'], 'INVALID_DETAIL_TYPE', 'detail-type is required');
   const allowedDetailTypes = config.detailType.split(',').map((value) => value.trim());
   if (!allowedDetailTypes.includes(detailType)) {
@@ -90,16 +67,8 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedAddit
   const detail = asRecord(envelope.detail, 'INVALID_EVENT_DETAIL', 'detail is required');
   const sourceEventId = asString(envelope.id, 'MISSING_SOURCE_EVENT_ID', 'id is required');
   const detailPayload = asRecord(detail.payload, 'INVALID_DETAIL_PAYLOAD', 'detail.payload is required');
-  // Additional_Payment_Event__e carries no Event_Type__c or Schema_Version__c; its detail-type says what it is.
   const isAdditionalPaymentEvent = detailType === ADDITIONAL_PAYMENT_EVENT_DETAIL_TYPE;
-  const eventType = asString(
-    detailPayload.Event_Type__c ?? (isAdditionalPaymentEvent ? 'ADDITIONAL_PAYMENT_RECEIVED' : undefined),
-    'MISSING_EVENT_TYPE',
-    'Event_Type__c is required',
-  );
-  if (eventType !== 'ADDITIONAL_PAYMENT_RECEIVED') {
-    return fail(`Unsupported event type: ${eventType}`, 'UNSUPPORTED_EVENT_TYPE');
-  }
+  const declared = declaredEventType(detailPayload.Event_Type__c, isAdditionalPaymentEvent);
 
   const schemaVersion = asString(
     detailPayload.Schema_Version__c ?? (isAdditionalPaymentEvent ? '1' : undefined),
@@ -115,7 +84,7 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedAddit
     'MISSING_APPLICATION_ID',
     'Application_Id__c or AWS_Application_Id__c is required',
   );
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(applicationId)) {
+  if (!APPLICATION_ID.test(applicationId)) {
     return fail('Application_Id__c must be a UUID', 'INVALID_APPLICATION_ID');
   }
   const applicationType = asString(
@@ -125,10 +94,10 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedAddit
   );
   const rawPayload = asString(detailPayload.Payload__c, 'MISSING_PAYLOAD', 'Payload__c is required');
   const payload = parseJsonRecord(rawPayload, 'INVALID_JSON_PAYLOAD', 'Payload__c must contain valid JSON');
+  const eventType = resolveEventType(declared, payload);
 
-  return {
+  const base = {
     sourceEventId,
-    eventType,
     schemaVersion,
     applicationId,
     applicationType,
@@ -136,6 +105,10 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedAddit
     caseId: asOptionalString(detailPayload.Case_Id__c ?? detailPayload.Case__c),
     createdById: asOptionalString(detailPayload.CreatedById),
     createdDate: parseCreatedDate(detailPayload.CreatedDate),
-    payload: parseAdditionalPaymentReceivedPayload(payload),
   };
+
+  if (eventType === ADDITIONAL_PAYMENT_EVENT_TYPE.WITHDRAWN) {
+    return { ...base, eventType, payload: parseWithdrawnPayload(payload) };
+  }
+  return { ...base, eventType, payload: parseRequestPayload(payload) };
 }
