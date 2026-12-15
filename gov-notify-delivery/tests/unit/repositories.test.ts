@@ -125,15 +125,15 @@ describe('applicationRepository', () => {
     await expect(applicationRepository(pool).findSubmissionEligibility('app-1')).resolves.toBeNull();
   });
 
-  it('treats success and completed as a successful payment, ignoring case', () => {
+  it('treats success, completed, confirmed, captured and settled as a successful payment, ignoring case', () => {
     const sql = normalised(APPLICATION_QUERIES.FIND_SUBMISSION_ELIGIBILITY);
     expect(sql).toContain('UPPER(a.status)');
-    expect(sql).toContain("LOWER(p.status) IN ('success', 'completed')");
+    expect(sql).toContain("LOWER(p.status) IN ('success', 'completed', 'confirmed', 'captured', 'settled')");
   });
 
-  it('treats bacs and bank_transfer as bank transfer, but not when failed, cancelled or refunded', () => {
+  it('treats bacs and bank_transfer as bank transfer, but not when failed, cancelled, refunded or expired', () => {
     const sql = normalised(APPLICATION_QUERIES.FIND_SUBMISSION_ELIGIBILITY);
     expect(sql).toContain("LOWER(p.provider) IN ('bacs', 'bank_transfer')");
-    expect(sql).toContain("LOWER(COALESCE(p.status, '')) NOT IN ('failed', 'cancelled', 'refunded')");
+    expect(sql).toContain("LOWER(COALESCE(p.status, '')) NOT IN ('failed', 'cancelled', 'refunded', 'expired')");
   });
 });

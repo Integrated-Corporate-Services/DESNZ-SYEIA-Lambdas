@@ -23,6 +23,8 @@ export interface EmailNotificationRow {
   notify_id: string | null;
   personalisation: Record<string, unknown> | null;
   entity_id: string | null;
+  failure_code: string | null;
+  error_message: string | null;
 }
 
 export interface ClaimResult {

@@ -26,6 +26,7 @@ import { createLogger } from '../util/logger';
 const logger = createLogger('emailDelivery.service');
 
 const AUTHENTICATION_FAILED = 403;
+const NOTIFY_REJECTED_PREFIX = 'GOV.UK Notify rejected the email';
 
 export interface NotifyGateway {
   sendEmail(templateId: string, emailAddress: string, personalisation: Record<string, unknown>, reference: string): Promise<string>;
@@ -102,7 +103,7 @@ export function createEmailDeliveryService(deps: EmailDeliveryDependencies) {
       const details = deps.notify.classifyNotifyError(error);
       if (details.kind === 'PERMANENT') {
         await deps.emails.markPermanentFailure(message.reference, details.message, FAILURE_CODE.PERMANENT);
-        throw new FatalEventError(`GOV.UK Notify rejected the email (HTTP ${details.statusCode}): ${details.message}`);
+        throw new FatalEventError(`${NOTIFY_REJECTED_PREFIX} (HTTP ${details.statusCode}): ${details.message}`);
       }
       if (details.statusCode === AUTHENTICATION_FAILED) {
         logger.error('GOV.UK Notify rejected the API key; check the Notify key configuration. Emails will retry and then wait on the DLQ for redrive', {
@@ -113,6 +114,15 @@ export function createEmailDeliveryService(deps: EmailDeliveryDependencies) {
       throw new RetryableProcessingError(
         `GOV.UK Notify unavailable (HTTP ${details.statusCode ?? 'no response'}): ${details.message}`,
       );
+    }
+  }
+
+  async function findEligibility(reference: string, applicationId: string): Promise<ApplicationEligibility | null> {
+    try {
+      return await deps.applications.findSubmissionEligibility(applicationId);
+    } catch (error) {
+      await releaseQuietly(reference, errorMessage(error));
+      throw new RetryableProcessingError(`Could not check whether the application is eligible: ${errorMessage(error)}`);
     }
   }
 
@@ -137,7 +147,9 @@ export function createEmailDeliveryService(deps: EmailDeliveryDependencies) {
       logger.info('Email already sent; nothing to do', { reference, correlationId });
       return 'ALREADY_SENT';
     }
-    if (record.status === EMAIL_STATUS.PERMANENT_FAILURE) {
+    const rejectedByNotify =
+      record.status === EMAIL_STATUS.PERMANENT_FAILURE && record.failure_code === FAILURE_CODE.PERMANENT;
+    if (record.status === EMAIL_STATUS.PERMANENT_FAILURE && !rejectedByNotify) {
       logger.info('Email already marked as a permanent failure; nothing to do', { reference, correlationId });
       return 'ALREADY_FINAL';
     }
@@ -145,17 +157,13 @@ export function createEmailDeliveryService(deps: EmailDeliveryDependencies) {
     if (mismatched.length > 0) {
       return rejectMismatchedMessage(message, mismatched);
     }
+    if (rejectedByNotify) {
+      throw new FatalEventError(`${NOTIFY_REJECTED_PREFIX}: ${record.error_message || 'no details were recorded'}`);
+    }
 
     const claim = await deps.emails.claimForSending(reference, claimTimeoutMinutes);
     if (!claim) {
       throw new RetryableProcessingError('Email record could not be claimed; it is being sent elsewhere or is not ready');
-    }
-
-    const reason = notEligibleReason(await deps.applications.findSubmissionEligibility(message.entityId));
-    if (reason) {
-      await deps.emails.markPermanentFailure(reference, reason, FAILURE_CODE.NOT_ELIGIBLE);
-      logger.warn('Email not sent: application is not eligible', { reference, correlationId, reason });
-      return 'NOT_ELIGIBLE';
     }
 
     if (mayAlreadyBeSent(claim)) {
@@ -165,6 +173,13 @@ export function createEmailDeliveryService(deps: EmailDeliveryDependencies) {
         logger.info('Email had already been accepted by GOV.UK Notify; recorded it', { reference, correlationId });
         return 'ALREADY_SENT';
       }
+    }
+
+    const reason = notEligibleReason(await findEligibility(reference, message.entityId));
+    if (reason) {
+      await deps.emails.markPermanentFailure(reference, reason, FAILURE_CODE.NOT_ELIGIBLE);
+      logger.warn('Email not sent: application is not eligible', { reference, correlationId, reason });
+      return 'NOT_ELIGIBLE';
     }
 
     const notifyId = await sendThroughNotify(message, record);

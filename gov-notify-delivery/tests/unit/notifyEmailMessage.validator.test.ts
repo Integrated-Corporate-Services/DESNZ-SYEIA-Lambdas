@@ -1,5 +1,5 @@
 import { FatalEventError } from '../../src/errors';
-import { parseNotifyEmailMessage } from '../../src/validators/notifyEmailMessage.validator';
+import { isValidEmailAddress, parseNotifyEmailMessage } from '../../src/validators/notifyEmailMessage.validator';
 
 const VALID = {
   schemaVersion: 1,
@@ -95,5 +95,32 @@ describe('parseNotifyEmailMessage', () => {
     const error = failureOf(body({ emailAddress: 'bad address@example.invalid', correlationId: 'x' }));
     expect(error.message).not.toContain('example.invalid');
     expect(error.message).not.toContain('Test Applicant');
+  });
+});
+
+describe('isValidEmailAddress', () => {
+  it.each(['applicant@example.invalid', 'first.last+tag@sub.example.invalid', 'a@b.co'])('accepts %s', (address) => {
+    expect(isValidEmailAddress(address)).toBe(true);
+  });
+
+  it.each([
+    ['an empty string', ''],
+    ['no @', 'applicant.example.invalid'],
+    ['two @', 'a@b@example.invalid'],
+    ['nothing before the @', '@example.invalid'],
+    ['no dot in the domain', 'applicant@localhost'],
+    ['a dot at the start of the domain', 'applicant@.example.invalid'],
+    ['a dot at the end of the domain', 'applicant@example.'],
+    ['two dots together in the domain', 'applicant@example..invalid'],
+    ['a tab', 'appli\tcant@example.invalid'],
+    ['more than 254 characters', `${'a'.repeat(240)}@example.invalid`],
+  ])('rejects %s', (_label, address) => {
+    expect(isValidEmailAddress(address)).toBe(false);
+  });
+
+  it('accepts an address of exactly 254 characters', () => {
+    const address = `${'a'.repeat(254 - '@example.invalid'.length)}@example.invalid`;
+    expect(address).toHaveLength(254);
+    expect(isValidEmailAddress(address)).toBe(true);
   });
 });

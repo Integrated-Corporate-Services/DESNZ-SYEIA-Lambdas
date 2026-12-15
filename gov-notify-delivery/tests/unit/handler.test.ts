@@ -111,7 +111,7 @@ describe('handler', () => {
       .mockRejectedValueOnce(new FatalEventError('bad'));
     const event = { Records: [sqsRecord('ok'), sqsRecord('retry'), sqsRecord('fatal')] } as SQSEvent;
 
-    const result = await handler(event, context, () => undefined);
+    const result = await handler(event, context);
 
     expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'retry' }] });
     expect(context.callbackWaitsForEmptyEventLoop).toBe(false);
@@ -125,20 +125,20 @@ describe('handler', () => {
     });
     const records = ['a', 'b', 'c'].map((ref) => sqsRecord(ref, JSON.stringify({ ...VALID_MESSAGE, reference: ref })));
 
-    await handler({ Records: records } as SQSEvent, context, () => undefined);
+    await handler({ Records: records } as SQSEvent, context);
 
     expect(order).toEqual(['a', 'b', 'c']);
   });
 
   it('returns no failures for an empty batch', async () => {
-    await expect(handler({ Records: [] } as SQSEvent, context, () => undefined)).resolves.toEqual({ batchItemFailures: [] });
+    await expect(handler({ Records: [] } as SQSEvent, context)).resolves.toEqual({ batchItemFailures: [] });
   });
 
   it('fails the whole batch, so every message is retried, when the configuration is invalid', async () => {
     jest.mocked(validateEnvironment).mockImplementationOnce(() => {
       throw new Error('Missing Notify API key config');
     });
-    await expect(handler({ Records: [sqsRecord('m1')] } as SQSEvent, context, () => undefined)).rejects.toThrow(
+    await expect(handler({ Records: [sqsRecord('m1')] } as SQSEvent, context)).rejects.toThrow(
       'Missing Notify API key config',
     );
     expect(mockDeliver).not.toHaveBeenCalled();
@@ -146,7 +146,7 @@ describe('handler', () => {
 
   it('fails the whole batch when the database is unavailable', async () => {
     jest.mocked(getPool).mockRejectedValueOnce(new Error('connection refused'));
-    await expect(handler({ Records: [sqsRecord('m1')] } as SQSEvent, context, () => undefined)).rejects.toThrow(
+    await expect(handler({ Records: [sqsRecord('m1')] } as SQSEvent, context)).rejects.toThrow(
       'connection refused',
     );
   });

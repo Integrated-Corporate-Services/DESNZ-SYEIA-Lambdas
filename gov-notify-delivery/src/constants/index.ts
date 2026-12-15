@@ -22,9 +22,9 @@ export const FAILURE_CODE = {
 } as const;
 
 export const PAYMENT_RULES = {
-  SUCCESSFUL_STATUSES: ['success', 'completed'],
+  SUCCESSFUL_STATUSES: ['success', 'completed', 'confirmed', 'captured', 'settled'],
   BANK_TRANSFER_PROVIDERS: ['bacs', 'bank_transfer'],
-  UNUSABLE_STATUSES: ['failed', 'cancelled', 'refunded'],
+  UNUSABLE_STATUSES: ['failed', 'cancelled', 'refunded', 'expired'],
 } as const;
 
 export const APPLICATION_STATUS_NOT_ELIGIBLE = ['DRAFT', 'WITHDRAWN'] as const;
@@ -35,6 +35,7 @@ export const DELIVERY_DEFAULTS = {
   NOTIFY_API_KEY_CACHE_MS: 15 * 60 * 1000,
   ERROR_MESSAGE_MAX_LENGTH: 500,
   REFERENCE_MAX_LENGTH: 255,
+  EMAIL_ADDRESS_MAX_LENGTH: 254,
 } as const;
 
 export const DELIVERY_ENV = {
