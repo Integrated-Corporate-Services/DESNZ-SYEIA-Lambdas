@@ -23,16 +23,19 @@ function bodyWith(payload: Record<string, unknown> = {}) {
     'detail-type': parserConfig.detailType,
     id: '8f3a2c7d-5a1e-4b96-9d7b-2c4f8e1a7d63',
     detail: {
+      id: 'detail-event-id',
       payload: {
-        Event_Type__c: 'ADDITIONAL_PAYMENT_REQUEST',
-        Schema_Version__c: '1',
-        Application_Id__c: '550e8400-e29b-41d4-a716-446655440000',
-        Application_Type__c: 'S37',
-        Correlation_Id__c: 'CORR-123',
-        Case_Id__c: '500001',
-        CreatedById: '005001',
-        CreatedDate: '2026-09-08T10:00:00.000Z',
-        Payload__c: JSON.stringify({ ...validPayload, ...payload }),
+        Payload__c: {
+          eventType: 'ADDITIONAL_PAYMENT_REQUEST',
+          schemaVersion: '1',
+          applicationId: '550e8400-e29b-41d4-a716-446655440000',
+          applicationType: 'S37',
+          correlationId: 'CORR-123',
+          caseId: '500001',
+          createdById: '005001',
+          createdDate: '2026-09-08T10:00:00.000Z',
+          payload: { ...validPayload, ...payload },
+        },
       },
     },
   });
@@ -45,6 +48,14 @@ describe('parseSqsMessage', () => {
     expect(event.eventType).toBe('ADDITIONAL_PAYMENT_REQUEST');
     expect(event.applicationId).toBe('550e8400-e29b-41d4-a716-446655440000');
     expect(event.payload).toEqual(validPayload);
+  });
+
+  it('accepts a schema version other than 1', () => {
+    const body = bodyWith();
+    const parsed = JSON.parse(body);
+    parsed.detail.payload.Payload__c.schemaVersion = '2';
+
+    expect(parseSqsMessage(JSON.stringify(parsed), parserConfig).schemaVersion).toBe('2');
   });
 
   it.each([
@@ -66,7 +77,7 @@ describe('parseSqsMessage', () => {
   it('rejects an unsupported event type', () => {
     const body = bodyWith();
     const parsed = JSON.parse(body);
-    parsed.detail.payload.Event_Type__c = 'ADDITIONAL_PAYMENT_RECEIVED';
+    parsed.detail.payload.Payload__c.eventType = 'ADDITIONAL_PAYMENT_RECEIVED';
 
     expect(() => parseSqsMessage(JSON.stringify(parsed), parserConfig)).toThrow('Unsupported event type');
   });
@@ -77,7 +88,7 @@ const config = { detailType: 'Additional_Payment_Event__e', sourcePrefix: 'aws.p
 const APPLICATION_ID = '8d271e1c-a72e-40e6-8f2c-2b5dda633583';
 const PAYMENT_REQUEST_ID = 'c71d9f4b-8e52-4a3f-b6d1-91e7c2a5f84e';
 
-function body(detailPayload: Record<string, unknown>, payload: Record<string, unknown>): string {
+function body(eventFields: Record<string, unknown>, payload: Record<string, unknown>): string {
   return JSON.stringify({
     id: '3b9e6f12-7c4d-4a85-b0e2-6d1f9a4c2e57',
     'detail-type': 'Additional_Payment_Event__e',
@@ -85,11 +96,17 @@ function body(detailPayload: Record<string, unknown>, payload: Record<string, un
     detail: {
       id: 'detail-id',
       payload: {
-        Application_Id__c: APPLICATION_ID,
-        Application_Type__c: 'S37',
-        Case_Id__c: '500001',
-        Payload__c: JSON.stringify(payload),
-        ...detailPayload,
+        Payload__c: {
+          eventType: 'ADDITIONAL_PAYMENT_REQUEST',
+          schemaVersion: '1',
+          applicationId: APPLICATION_ID,
+          applicationType: 'S37',
+          caseId: '500001',
+          createdById: '005001',
+          createdDate: '2026-09-08T10:00:00.000Z',
+          payload,
+          ...eventFields,
+        },
       },
     },
   });
@@ -112,8 +129,8 @@ function errorCode(run: () => unknown): string | undefined {
 }
 
 describe('parseSqsMessage withdrawals', () => {
-  it('parses a withdrawal declared with Event_Type__c', () => {
-    const event = parseSqsMessage(body({ Event_Type__c: 'ADDITIONAL_PAYMENT_WITHDRAWN' }, withdrawnPayload), config);
+  it('parses a withdrawal declared with eventType', () => {
+    const event = parseSqsMessage(body({ eventType: 'ADDITIONAL_PAYMENT_WITHDRAWN' }, withdrawnPayload), config);
     expect(event).toMatchObject({
       eventType: 'ADDITIONAL_PAYMENT_WITHDRAWN',
       sourceEventId: '3b9e6f12-7c4d-4a85-b0e2-6d1f9a4c2e57',
@@ -124,16 +141,16 @@ describe('parseSqsMessage withdrawals', () => {
     });
   });
 
-  it('treats a REQUEST_WITHDRAWN paymentStatus as a withdrawal even when Event_Type__c says ADDITIONAL_PAYMENT_REQUEST', () => {
-    const event = parseSqsMessage(body({ Event_Type__c: 'ADDITIONAL_PAYMENT_REQUEST' }, withdrawnPayload), config);
+  it('treats a REQUEST_WITHDRAWN paymentStatus as a withdrawal even when eventType says ADDITIONAL_PAYMENT_REQUEST', () => {
+    const event = parseSqsMessage(body({ eventType: 'ADDITIONAL_PAYMENT_REQUEST' }, withdrawnPayload), config);
     expect(event.eventType).toBe('ADDITIONAL_PAYMENT_WITHDRAWN');
   });
 
-  it('rejects a blank Event_Type__c', () => {
-    expect(errorCode(() => parseSqsMessage(body({ Event_Type__c: '  ' }, withdrawnPayload), config))).toBe('MISSING_EVENT_TYPE');
+  it('rejects a blank eventType', () => {
+    expect(errorCode(() => parseSqsMessage(body({ eventType: '  ' }, withdrawnPayload), config))).toBe('MISSING_EVENT_TYPE');
   });
 
-  it('recognises a withdrawal from paymentStatus when Event_Type__c is absent', () => {
+  it('recognises a withdrawal from paymentStatus when eventType is absent', () => {
     const event = parseSqsMessage(body({}, withdrawnPayload), config);
     expect(event.eventType).toBe('ADDITIONAL_PAYMENT_WITHDRAWN');
   });
@@ -168,17 +185,17 @@ describe('parseSqsMessage withdrawals', () => {
     ['paymentRequestId is missing', { paymentStatus: 'REQUEST_WITHDRAWN' }],
     ['paymentStatus is not REQUEST_WITHDRAWN', { ...withdrawnPayload, paymentStatus: 'PAID' }],
   ])('rejects a withdrawal when %s', (_case, payload) => {
-    const code = errorCode(() => parseSqsMessage(body({ Event_Type__c: 'ADDITIONAL_PAYMENT_WITHDRAWN' }, payload), config));
+    const code = errorCode(() => parseSqsMessage(body({ eventType: 'ADDITIONAL_PAYMENT_WITHDRAWN' }, payload), config));
     expect(code).toBe('INVALID_ADDITIONAL_PAYMENT_WITHDRAWAL_PAYLOAD');
   });
 
-  it('rejects an unsupported Event_Type__c', () => {
-    expect(errorCode(() => parseSqsMessage(body({ Event_Type__c: 'SOMETHING_ELSE' }, withdrawnPayload), config))).toBe(
+  it('rejects an unsupported eventType', () => {
+    expect(errorCode(() => parseSqsMessage(body({ eventType: 'SOMETHING_ELSE' }, withdrawnPayload), config))).toBe(
       'UNSUPPORTED_EVENT_TYPE',
     );
   });
 
-  it('treats an event without Event_Type__c or a withdrawn paymentStatus as an additional payment request', () => {
+  it('treats an event without eventType or a withdrawn paymentStatus as an additional payment request', () => {
     const requestPayload = {
       paymentRequestId: PAYMENT_REQUEST_ID,
       recipientType: 'APPLICANT',
