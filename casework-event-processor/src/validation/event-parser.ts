@@ -1,8 +1,15 @@
 import { EventError } from '../errors';
 import type { ParserConfig } from '../config/parser-config';
-import type { FurtherInformationRequestPayload, ParsedFurtherInformationRequestEvent } from '../types';
+import { CPO_OBJECTION_EVENT_TYPE } from '../constants';
+import { SUPPORTED_EVENT_TYPES } from '../types';
+import type { FurtherInformationRequestPayload, ParsedEvent, SupportedEventType } from '../types';
+import {
+  parseCpoObjectionRecordedPayload,
+  parseCpoObjectionWithdrawalRecordedPayload,
+} from './cpo-objection-payload.parser';
 
 const FIR_EVENT_DETAIL_TYPE = 'Further_Information_Request_Event__e';
+const CPO_APPLICATION_TYPE = 'CPO';
 
 function fail(message: string, code: string): never {
   throw new EventError(message, code, false);
@@ -95,7 +102,10 @@ function parseFurtherInformationRequestPayload(
   };
 }
 
-export function parseSqsMessage(body: string, config: ParserConfig): ParsedFurtherInformationRequestEvent {
+const isSupportedEventType = (value: string): value is SupportedEventType =>
+  (SUPPORTED_EVENT_TYPES as readonly string[]).includes(value);
+
+export function parseSqsMessage(body: string, config: ParserConfig): ParsedEvent {
   let parsedBody: unknown;
   try {
     parsedBody = JSON.parse(body);
@@ -129,7 +139,7 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedFurth
     'MISSING_EVENT_TYPE',
     'Event_Type__c is required',
   );
-  if (eventType !== 'FURTHER_INFORMATION_REQUEST') {
+  if (!isSupportedEventType(eventType)) {
     return fail(`Unsupported event type: ${eventType}`, 'UNSUPPORTED_EVENT_TYPE');
   }
 
@@ -158,9 +168,8 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedFurth
   const rawPayload = asString(detailPayload.Payload__c, 'MISSING_PAYLOAD', 'Payload__c is required');
   const payload = parseJsonRecord(rawPayload, 'INVALID_JSON_PAYLOAD', 'Payload__c must contain valid JSON');
 
-  return {
+  const base = {
     sourceEventId,
-    eventType,
     schemaVersion,
     applicationId,
     applicationType,
@@ -168,6 +177,17 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedFurth
     caseId: asOptionalString(detailPayload.Case_Id__c ?? detailPayload.Case__c),
     createdById: asOptionalString(detailPayload.CreatedById),
     createdDate: parseCreatedDate(detailPayload.CreatedDate),
-    payload: parseFurtherInformationRequestPayload(payload, detailPayload),
   };
+
+  if (eventType === CPO_OBJECTION_EVENT_TYPE.RECORDED || eventType === CPO_OBJECTION_EVENT_TYPE.WITHDRAWAL_RECORDED) {
+    // Objections are only taken against a compulsory purchase order (SYEIA-2614).
+    if (applicationType.trim().toUpperCase() !== CPO_APPLICATION_TYPE) {
+      return fail('Objection events must be for a CPO application', 'INVALID_APPLICATION_TYPE');
+    }
+    return eventType === CPO_OBJECTION_EVENT_TYPE.RECORDED
+      ? { ...base, eventType, payload: parseCpoObjectionRecordedPayload(payload) }
+      : { ...base, eventType, payload: parseCpoObjectionWithdrawalRecordedPayload(payload) };
+  }
+
+  return { ...base, eventType, payload: parseFurtherInformationRequestPayload(payload, detailPayload) };
 }

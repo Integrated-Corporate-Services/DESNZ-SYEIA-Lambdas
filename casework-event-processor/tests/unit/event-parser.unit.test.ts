@@ -1,5 +1,9 @@
 import { EventError } from '../../src/errors';
-import { parseSqsMessage } from '../../src/validation/event-parser';
+import { parseSqsMessage as parseEvent } from '../../src/validation/event-parser';
+import type { ParsedFurtherInformationRequestEvent } from '../../src/types';
+
+// These tests send further information request events.
+const parseSqsMessage = (...args: Parameters<typeof parseEvent>) => parseEvent(...args) as ParsedFurtherInformationRequestEvent;
 
 const parserConfig = {
   detailType: 'Casework_Event__e',

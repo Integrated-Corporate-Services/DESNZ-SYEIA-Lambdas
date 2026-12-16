@@ -9,6 +9,8 @@ export interface CaseworkEventRow {
 
 export const SUPPORTED_EVENT_TYPES = [
   'FURTHER_INFORMATION_REQUEST',
+  'CPO_OBJECTION_RECORDED',
+  'CPO_OBJECTION_WITHDRAWAL_RECORDED',
 ] as const;
 
 export type SupportedEventType = (typeof SUPPORTED_EVENT_TYPES)[number];
@@ -21,9 +23,8 @@ export interface FurtherInformationRequestPayload {
   message: string;
 }
 
-export interface ParsedFurtherInformationRequestEvent {
+export interface ParsedEventBase {
   sourceEventId: string;
-  eventType: 'FURTHER_INFORMATION_REQUEST';
   schemaVersion: string;
   applicationId: string;
   applicationType: string;
@@ -31,10 +32,62 @@ export interface ParsedFurtherInformationRequestEvent {
   caseId: string | null;
   createdById: string | null;
   createdDate: Date | null;
+}
+
+export interface ParsedFurtherInformationRequestEvent extends ParsedEventBase {
+  eventType: 'FURTHER_INFORMATION_REQUEST';
   payload: FurtherInformationRequestPayload;
 }
 
-export type ParsedEvent = ParsedFurtherInformationRequestEvent;
+export type CpoObjectionSource = 'EMAIL' | 'LETTER';
+
+export interface CpoObjectionAddress {
+  line1: string;
+  line2: string | null;
+  townCity: string;
+  county: string | null;
+  postcode: string;
+}
+
+export interface CpoObjectionRecordedPayload {
+  salesforceObjectionId: string;
+  source: CpoObjectionSource;
+  /** The date the letter or email was received, YYYY-MM-DD. */
+  dateSubmitted: string;
+  objectorType: string;
+  contact: {
+    name: string;
+    email: string | null;
+    organisationName: string | null;
+    address: CpoObjectionAddress;
+  };
+  /** The person or organisation making the objection; an organisation objects in its own name. */
+  objectorName: string;
+  objectionSummary: string;
+}
+
+export interface CpoObjectionWithdrawalRecordedPayload {
+  salesforceWithdrawalId: string;
+  objectionReference: string;
+  source: CpoObjectionSource;
+  dateSubmitted: string;
+  reason: string | null;
+}
+
+export interface ParsedCpoObjectionRecordedEvent extends ParsedEventBase {
+  eventType: 'CPO_OBJECTION_RECORDED';
+  payload: CpoObjectionRecordedPayload;
+}
+
+export interface ParsedCpoObjectionWithdrawalRecordedEvent extends ParsedEventBase {
+  eventType: 'CPO_OBJECTION_WITHDRAWAL_RECORDED';
+  payload: CpoObjectionWithdrawalRecordedPayload;
+}
+
+export type ParsedEvent =
+  | ParsedFurtherInformationRequestEvent
+  | ParsedCpoObjectionRecordedEvent
+  | ParsedCpoObjectionWithdrawalRecordedEvent;
 
 export interface FatalSqsMessage {
   eventId: string;

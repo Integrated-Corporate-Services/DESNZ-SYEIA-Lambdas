@@ -64,7 +64,7 @@ export const handler: SQSHandler = async (event, context) => {
 };
 
 async function processRecord(pool: Pool, body: string): Promise<void> {
-  logger.info('Raw Salesforce event received', { rawBody: body });
+  // The body is not logged: objection events carry names, email and postal addresses.
   const parsedEvent = parseSqsMessage(body, getParserConfig());
   const startedAt = Date.now();
   const context = {
@@ -75,6 +75,7 @@ async function processRecord(pool: Pool, body: string): Promise<void> {
     correlationId: parsedEvent.correlationId,
     caseId: parsedEvent.caseId,
   };
+  logger.info('Salesforce event received', context);
   const client = await pool.connect();
   let transactionStarted = false;
 
