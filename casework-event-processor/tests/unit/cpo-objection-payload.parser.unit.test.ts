@@ -93,6 +93,16 @@ describe('parseCpoObjectionRecordedPayload (SYEIA-2968)', () => {
     expect(error).toMatchObject({ code: 'INVALID_CPO_OBJECTION_PAYLOAD', retryable: false });
   });
 
+  it.each(['a@b', '@b.co', 'a@b.', 'a@@b.co', 'a b@c.co'])('rejects %s as an email address', (email) => {
+    expect(errorOf(() => parseCpoObjectionRecordedPayload(recorded({}, { email }), NOW))).toMatchObject({ code: 'INVALID_CPO_OBJECTION_PAYLOAD' });
+  });
+
+  it('checks a long email-like value quickly', () => {
+    const started = Date.now();
+    errorOf(() => parseCpoObjectionRecordedPayload(recorded({}, { email: `!@!.${'!.'.repeat(98)}` }), NOW));
+    expect(Date.now() - started).toBeLessThan(100);
+  });
+
   it('does not put field values in the error message', () => {
     const error = errorOf(() => parseCpoObjectionRecordedPayload(recorded({}, { email: 'ann.lee-private' }), NOW));
     expect(error.message).not.toContain('ann.lee-private');
