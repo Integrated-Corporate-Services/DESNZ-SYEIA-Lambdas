@@ -1,7 +1,7 @@
 import type { ParserConfig } from '../config/parser-config';
 import { ADDITIONAL_PAYMENT_EVENT_TYPE } from '../constants/withdrawal.constants';
 import { SUPPORTED_EVENT_TYPES, type ParsedEvent, type SupportedEventType } from '../types';
-import { asOptionalString, asRecord, asString, fail, parseJsonRecord } from './field-parsers';
+import { asOptionalString, asRecord, asString, fail } from './field-parsers';
 import { parseRequestPayload } from './request-payload.parser';
 import { isWithdrawnPayload, parseWithdrawnPayload } from './withdrawn-payload.parser';
 
@@ -68,32 +68,34 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedEvent
   const sourceEventId = asString(envelope.id, 'MISSING_SOURCE_EVENT_ID', 'id is required');
   const detailPayload = asRecord(detail.payload, 'INVALID_DETAIL_PAYLOAD', 'detail.payload is required');
   const isAdditionalPaymentEvent = detailType === ADDITIONAL_PAYMENT_EVENT_DETAIL_TYPE;
-  const declared = declaredEventType(detailPayload.Event_Type__c, isAdditionalPaymentEvent);
+  // Additional_Payment_Event__e carries the canonical event envelope in Payload__c.
+  const nestedEnvelope = asRecord(detailPayload.Payload__c, 'MISSING_PAYLOAD', 'Payload__c is required');
+  const payload = asRecord(nestedEnvelope.payload, 'INVALID_JSON_PAYLOAD', 'Payload__c.payload must be an object');
+
+  const declared = declaredEventType(nestedEnvelope.eventType, isAdditionalPaymentEvent);
 
   const schemaVersion = asString(
-    detailPayload.Schema_Version__c ?? (isAdditionalPaymentEvent ? '1' : undefined),
+    nestedEnvelope.schemaVersion,
     'MISSING_SCHEMA_VERSION',
-    'Schema_Version__c is required',
+    'schemaVersion is required',
   );
   if (schemaVersion !== '1') {
     return fail(`Unsupported schema version: ${schemaVersion}`, 'UNSUPPORTED_SCHEMA_VERSION');
   }
 
   const applicationId = asString(
-    detailPayload.Application_Id__c ?? detailPayload.AWS_Application_Id__c,
+    nestedEnvelope.applicationId,
     'MISSING_APPLICATION_ID',
-    'Application_Id__c or AWS_Application_Id__c is required',
+    'applicationId is required',
   );
   if (!APPLICATION_ID.test(applicationId)) {
-    return fail('Application_Id__c must be a UUID', 'INVALID_APPLICATION_ID');
+    return fail('applicationId must be a UUID', 'INVALID_APPLICATION_ID');
   }
   const applicationType = asString(
-    detailPayload.Application_Type__c ?? detailPayload.Type_of_Application__c,
+    nestedEnvelope.applicationType,
     'MISSING_APPLICATION_TYPE',
-    'Application_Type__c or Type_of_Application__c is required',
+    'applicationType is required',
   );
-  const rawPayload = asString(detailPayload.Payload__c, 'MISSING_PAYLOAD', 'Payload__c is required');
-  const payload = parseJsonRecord(rawPayload, 'INVALID_JSON_PAYLOAD', 'Payload__c must contain valid JSON');
   const eventType = resolveEventType(declared, payload);
 
   const base = {
@@ -101,10 +103,10 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedEvent
     schemaVersion,
     applicationId,
     applicationType,
-    correlationId: asOptionalString(detailPayload.Correlation_Id__c) ?? asOptionalString(detail.id),
-    caseId: asOptionalString(detailPayload.Case_Id__c ?? detailPayload.Case__c),
-    createdById: asOptionalString(detailPayload.CreatedById),
-    createdDate: parseCreatedDate(detailPayload.CreatedDate),
+    correlationId: asOptionalString(nestedEnvelope.correlationId) ?? asOptionalString(detail.id),
+    caseId: asOptionalString(nestedEnvelope.caseId),
+    createdById: asOptionalString(nestedEnvelope.createdById),
+    createdDate: parseCreatedDate(nestedEnvelope.createdDate),
   };
 
   if (eventType === ADDITIONAL_PAYMENT_EVENT_TYPE.WITHDRAWN) {
