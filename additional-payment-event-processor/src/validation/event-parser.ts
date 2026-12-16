@@ -79,10 +79,6 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedEvent
     'MISSING_SCHEMA_VERSION',
     'schemaVersion is required',
   );
-  if (schemaVersion !== '1') {
-    return fail(`Unsupported schema version: ${schemaVersion}`, 'UNSUPPORTED_SCHEMA_VERSION');
-  }
-
   const applicationId = asString(
     nestedEnvelope.applicationId,
     'MISSING_APPLICATION_ID',
