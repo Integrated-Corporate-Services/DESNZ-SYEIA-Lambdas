@@ -40,12 +40,14 @@ export const handler: SQSHandler = async (event, context) => {
     const messageId = record.messageId;
 
     try {
-      await processRecord(pool, record.body);
+      await processRecord(pool, record.body, messageId);
     } catch (error) {
       logger.error('Record failed and marked for retry', {
         messageId,
+        receiveCount: record.attributes?.ApproximateReceiveCount,
         errorCode: error instanceof Error && 'code' in error ? error.code : error instanceof Error ? error.name : 'UNKNOWN_ERROR',
         error: error instanceof Error ? error.message : String(error),
+        rawBody: record.body,
       });
       batchItemFailures.push({ itemIdentifier: messageId });
     }
@@ -64,8 +66,12 @@ export const handler: SQSHandler = async (event, context) => {
   return response;
 };
 
-async function processRecord(pool: Pool, body: string): Promise<void> {
-  logger.info('Salesforce event received', { bodyLength: body.length });
+async function processRecord(pool: Pool, body: string, messageId: string): Promise<void> {
+  logger.info('Salesforce event received', {
+    messageId,
+    bodyLength: body.length,
+    rawBody: body,
+  });
   const parsedEvent = parseSqsMessage(body, getParserConfig());
   const startedAt = Date.now();
   const context = {
