@@ -210,3 +210,76 @@ describe('parseSqsMessage withdrawals', () => {
     expect(event).toMatchObject({ eventType: 'ADDITIONAL_PAYMENT_REQUEST', payload: requestPayload });
   });
 });
+
+describe('parseSqsMessage with Payload__c as Salesforce sends it', () => {
+  const config = { detailType: 'Additional_Payment_Event__e', sourcePrefix: 'aws.partner/salesforce.com/' };
+  const nestedEnvelope = {
+    sourceEventId: 'dcd7f543-f13d-4214-bea6-56562a899826',
+    eventType: 'ADDITIONAL_PAYMENT_REQUEST',
+    schemaVersion: '1',
+    applicationId: '989fda5d-4b5b-4213-b70c-00cc6ba1a972',
+    applicationType: 'S37',
+    correlationId: '8fbf43aa-c3e4-4936-8016-9aafdb82388d',
+    caseId: 'TEST-CASE-1',
+    createdById: 'TEST-USER-1',
+    createdDate: '2026-12-17T09:33:26.000Z',
+    payload: {
+      paymentRequestId: '8fbf43aa-c3e4-4936-8016-9aafdb82388d',
+      recipientType: 'APPLICANT',
+      applicantContactEmail: 'applicant@example.invalid',
+      amountPayable: 150.0,
+      currency: 'GBP',
+      requestedDate: '2026-12-17',
+      invoiceDescription: 'test',
+      paymentStatus: 'ADDITIONAL_PAYMENT_REQUESTED',
+    },
+  };
+
+  function salesforceBody(payloadField: unknown) {
+    return JSON.stringify({
+      version: '0',
+      id: 'c8a37e00-cb45-b1dc-1095-0ddb85f7939b',
+      'detail-type': 'Additional_Payment_Event__e',
+      source: 'aws.partner/salesforce.com/test-org/test-channel',
+      detail: {
+        payload: {
+          Payment_Request_Id__c: '8fbf43aa-c3e4-4936-8016-9aafdb82388d',
+          Payload__c: payloadField,
+          Event_Type__c: 'ADDITIONAL_PAYMENT_REQUEST',
+          AWS_Application_Id__c: '989fda5d-4b5b-4213-b70c-00cc6ba1a972',
+        },
+        id: 'fcb7a698-019e-4bd0-b63e-227b61c464db',
+      },
+    });
+  }
+
+  function codeOf(action: () => unknown): string | undefined {
+    try {
+      action();
+    } catch (error) {
+      return (error as EventError).code;
+    }
+    return undefined;
+  }
+
+  it('parses Payload__c sent as a JSON string', () => {
+    const event = parseSqsMessage(salesforceBody(JSON.stringify(nestedEnvelope)), config);
+
+    expect(event).toMatchObject({
+      eventType: 'ADDITIONAL_PAYMENT_REQUEST',
+      applicationId: '989fda5d-4b5b-4213-b70c-00cc6ba1a972',
+      applicationType: 'S37',
+      correlationId: '8fbf43aa-c3e4-4936-8016-9aafdb82388d',
+      payload: nestedEnvelope.payload,
+    });
+  });
+
+  it.each([
+    ['missing', undefined, 'MISSING_PAYLOAD'],
+    ['empty', '', 'MISSING_PAYLOAD'],
+    ['not valid JSON', '{not json', 'INVALID_JSON_PAYLOAD'],
+    ['a JSON string of an array', '[]', 'INVALID_JSON_PAYLOAD'],
+  ])('rejects Payload__c that is %s', (_case, payloadField, code) => {
+    expect(codeOf(() => parseSqsMessage(salesforceBody(payloadField), config))).toBe(code);
+  });
+});
