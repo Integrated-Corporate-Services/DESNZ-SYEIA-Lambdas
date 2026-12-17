@@ -1,7 +1,7 @@
 import type { ParserConfig } from '../config/parser-config';
 import { ADDITIONAL_PAYMENT_EVENT_TYPE } from '../constants/withdrawal.constants';
 import { SUPPORTED_EVENT_TYPES, type ParsedEvent, type SupportedEventType } from '../types';
-import { asOptionalString, asRecord, asString, fail } from './field-parsers';
+import { asJsonRecord, asOptionalString, asRecord, asString, fail } from './field-parsers';
 import { parseRequestPayload } from './request-payload.parser';
 import { isWithdrawnPayload, parseWithdrawnPayload } from './withdrawn-payload.parser';
 
@@ -68,8 +68,14 @@ export function parseSqsMessage(body: string, config: ParserConfig): ParsedEvent
   const sourceEventId = asString(envelope.id, 'MISSING_SOURCE_EVENT_ID', 'id is required');
   const detailPayload = asRecord(detail.payload, 'INVALID_DETAIL_PAYLOAD', 'detail.payload is required');
   const isAdditionalPaymentEvent = detailType === ADDITIONAL_PAYMENT_EVENT_DETAIL_TYPE;
-  // Additional_Payment_Event__e carries the canonical event envelope in Payload__c.
-  const nestedEnvelope = asRecord(detailPayload.Payload__c, 'MISSING_PAYLOAD', 'Payload__c is required');
+  if (detailPayload.Payload__c === undefined || detailPayload.Payload__c === null || detailPayload.Payload__c === '') {
+    return fail('Payload__c is required', 'MISSING_PAYLOAD');
+  }
+  const nestedEnvelope = asJsonRecord(
+    detailPayload.Payload__c,
+    'INVALID_JSON_PAYLOAD',
+    'Payload__c must be a JSON object or a JSON string of an object',
+  );
   const payload = asRecord(nestedEnvelope.payload, 'INVALID_JSON_PAYLOAD', 'Payload__c.payload must be an object');
 
   const declared = declaredEventType(nestedEnvelope.eventType, isAdditionalPaymentEvent);

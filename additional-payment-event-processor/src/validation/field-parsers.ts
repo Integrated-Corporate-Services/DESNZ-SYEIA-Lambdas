@@ -35,6 +35,11 @@ export function parseJsonRecord(input: string, code: string, message: string): R
   return asRecord(value, code, message);
 }
 
+export function asJsonRecord(value: unknown, code: string, message: string): Record<string, unknown> {
+  if (typeof value === 'string') return parseJsonRecord(value, code, message);
+  return asRecord(value, code, message);
+}
+
 export function isIsoDate(date: string): boolean {
   const parsed = new Date(date);
   return ISO_DATE.test(date) && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
