@@ -13,7 +13,14 @@
     "test:integration": "jest --config jest.config.integration.cjs"
   },
   "overrides": {
-    "brace-expansion": "^5.0.9"
+    "brace-expansion": "^5.0.9",
+    "cross-spawn": "^7.1.2",
+    "glob": "^14.0.9",
+    "minimatch@9": "^11.0.13",
+    "minimatch@10": "^11.0.13",
+    "minimatch@11": "^11.0.13",
+    "semver@6": "^6.3.2",
+    "semver@7": "^7.8.6"
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.500.0",
