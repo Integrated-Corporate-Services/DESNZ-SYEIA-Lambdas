@@ -81,6 +81,31 @@ describe('getNotifyApiKey', () => {
     await expect(loadConfig().getNotifyApiKey()).rejects.toThrow('has no value');
   });
 
+  it('treats an SSM parameter ARN in NOTIFY_API_KEY as the parameter to read, not as the key', async () => {
+    const arn = 'arn:aws:ssm:eu-west-2:000000000000:parameter/NOTIFY/API/KEY';
+    process.env.NOTIFY_API_KEY = arn;
+
+    await expect(loadConfig().getNotifyApiKey()).resolves.toBe('key-from-ssm');
+    expect(mockSend.mock.calls[0][0].input).toEqual({ Name: arn, WithDecryption: true });
+  });
+
+  it('prefers NOTIFY_API_KEY_PARAMETER when NOTIFY_API_KEY holds an SSM ARN', async () => {
+    process.env.NOTIFY_API_KEY = 'arn:aws:ssm:eu-west-2:000000000000:parameter/OTHER/KEY';
+    process.env.NOTIFY_API_KEY_PARAMETER = '/NOTIFY/API/KEY';
+
+    await loadConfig().getNotifyApiKey();
+    expect(mockSend.mock.calls[0][0].input).toEqual({ Name: '/NOTIFY/API/KEY', WithDecryption: true });
+  });
+
+  it.each(['arn:aws:secretsmanager:eu-west-2:000000000000:secret:notify', 'test_key-00000000-0000-0000-0000-000000000000-00000000-0000-0000-0000-000000000000'])(
+    'uses %s as the key itself because it is not an SSM parameter ARN',
+    async (value) => {
+      process.env.NOTIFY_API_KEY = value;
+      await expect(loadConfig().getNotifyApiKey()).resolves.toBe(value);
+      expect(mockSend).not.toHaveBeenCalled();
+    },
+  );
+
   it('passes SSM errors to the caller, so the message is retried', async () => {
     process.env.NOTIFY_API_KEY_PARAMETER = '/NOTIFY/API/KEY';
     mockSend.mockRejectedValue(new Error('AccessDeniedException'));
