@@ -13,6 +13,7 @@ const METHOD = {
   UPDATE_PAYMENT_STATUS: 'updatePaymentStatus',
   GET_PAYMENT_STATUS: 'getPaymentStatus',
   MARK_WEBHOOK_PROCESSED: 'markWebhookProcessed',
+  MARK_WEBHOOK_FAILED: 'markWebhookFailed',
   FIND_APPLICATION_BY_INVOICE_NUMBER: 'findApplicationByInvoiceNumber',
   FIND_APPLICATION_DETAILS_BY_APPLICATION_ID: 'findApplicationDetailsByApplicationId',
 } as const;
@@ -233,6 +234,32 @@ export const paymentRepository = {
       const message = error instanceof Error ? error.message : String(error);
       log.error(METHOD.MARK_WEBHOOK_PROCESSED, LOG_MESSAGES.DB_QUERY_ERROR, { error: message, webhookId });
       throw new DatabaseError(`Failed to mark webhook as processed: ${message}`);
+    } finally {
+      if (client) {
+        client.release();
+      }
+    }
+  },
+
+  markWebhookFailed: async (webhookId: string, updatedBy: string, reason: string): Promise<number> => {
+    log.start(METHOD.MARK_WEBHOOK_FAILED, { webhookId, updatedBy, reason });
+    let client: PoolClient | null = null;
+    try {
+      client = await getPool().connect();
+      const result = await client.query(paymentQueries.MARK_WEBHOOK_FAILED, [webhookId, updatedBy]);
+      const rowsUpdated = result.rowCount ?? 0;
+      log.info(METHOD.MARK_WEBHOOK_FAILED, LOG_MESSAGES.WEBHOOK_MARKED_FAILED, {
+        webhookId,
+        status: 'FAILED',
+        reason,
+        rowsUpdated,
+      }, LOG_EVENTS.WEBHOOK_REJECTED);
+      log.end(METHOD.MARK_WEBHOOK_FAILED, { webhookId, rowsUpdated });
+      return rowsUpdated;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log.error(METHOD.MARK_WEBHOOK_FAILED, LOG_MESSAGES.DB_QUERY_ERROR, { error: message, webhookId });
+      throw new DatabaseError(`Failed to mark webhook as FAILED: ${message}`);
     } finally {
       if (client) {
         client.release();

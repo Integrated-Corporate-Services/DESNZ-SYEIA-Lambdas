@@ -18,6 +18,7 @@ export const LOG_EVENTS = {
   PAYMENT_SKIPPED: 'PAYMENT_SKIPPED',
   PAYMENT_NOT_FOUND: 'PAYMENT_NOT_FOUND',
   WEBHOOK_PROCESSED: 'WEBHOOK_PROCESSED',
+  WEBHOOK_REJECTED: 'WEBHOOK_REJECTED',
   RECORD_PROCESSING_FAILED: 'RECORD_PROCESSING_FAILED',
   OUTBOX_INSERTED: 'OUTBOX_INSERTED',
   OUTBOX_DUPLICATE: 'OUTBOX_DUPLICATE',
@@ -66,6 +67,9 @@ export const LOG_MESSAGES = {
   DB_ROLLBACK_FAILED: 'error rolling back transaction — continuing to throw original error',
   PAYMENT_RECORDED: 'payment status updated in payment table',
   WEBHOOK_MARKED_PROCESSED: 'webhook marked as processed',
+  WEBHOOK_MARKED_FAILED: 'webhook marked as FAILED',
+  WEBHOOK_EVENT_TYPE_UNSUPPORTED:
+    'payment not updated — only PAYMENT_STATUS_UPDATE events are processed; marking the webhook FAILED and removing the message',
   WEBHOOK_ALREADY_PROCESSED: 'webhook already processed — no rows updated (idempotent retry)',
   WEBHOOK_NOT_FOUND: 'no payment_webhooks row found for this webhookId — cannot mark as processed',
 

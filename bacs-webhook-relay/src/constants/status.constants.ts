@@ -1,7 +1,7 @@
 export const SOURCE_BACS = 'BACS';
 
 export const WEBHOOK_STATUS = {
-  PENDING: 'pending',
+  PENDING: 'PENDING',
   ENQUEUED: 'ENQUEUED',
   PROCESSING: 'processing',
   SUCCESS: 'success',

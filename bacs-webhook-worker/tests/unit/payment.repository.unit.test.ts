@@ -112,3 +112,29 @@ describe('findApplicationDetailsByApplicationId', () => {
     expect(pg.__client.release).toHaveBeenCalled();
   });
 });
+
+describe('markWebhookFailed', () => {
+  test('sets status FAILED and updated_by unless the webhook is already final', async () => {
+    const { pg, paymentRepository } = await loadRepository();
+    pg.__client.query.mockResolvedValue({ rowCount: 1, rows: [] });
+
+    const rowsUpdated = await paymentRepository.markWebhookFailed('webhook-1', 'bacs-webhook-worker', 'unsupported_event_type');
+
+    expect(rowsUpdated).toBe(1);
+    const [sql, params] = pg.__client.query.mock.calls[0];
+    expect(sql).toContain("status = 'FAILED'");
+    expect(sql).toContain('updated_by = $2');
+    expect(sql).toContain("status NOT IN ('PROCESSED', 'FAILED')");
+    expect(params).toEqual(['webhook-1', 'bacs-webhook-worker']);
+    expect(pg.__client.release).toHaveBeenCalled();
+  });
+
+  test('wraps a query error in a DatabaseError', async () => {
+    const { pg, paymentRepository } = await loadRepository();
+    pg.__client.query.mockRejectedValue(new Error('connection lost'));
+
+    await expect(
+      paymentRepository.markWebhookFailed('webhook-1', 'bacs-webhook-worker', 'unsupported_event_type'),
+    ).rejects.toThrow('Failed to mark webhook as FAILED: connection lost');
+  });
+});

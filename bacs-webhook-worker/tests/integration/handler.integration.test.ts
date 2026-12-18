@@ -20,14 +20,14 @@ describe('handler integration tests', () => {
             source: 'BACS',
             webhookId: 'webhook-1',
             paymentId: 'payment-123',
-            eventType: 'PAYMENT_STATUS_UPDATED',
+            eventType: 'PAYMENT_STATUS_UPDATE',
             status: 'PAID',
             correlationId: 'correlation-1',
             receivedAt: '2026-01-01T00:00:00.000Z',
             payload: {
               event: {
                 eventId: 'event-1',
-                eventType: 'PAYMENT_STATUS_UPDATED',
+                eventType: 'PAYMENT_STATUS_UPDATE',
                 eventVersion: '1',
                 occurredAt: '2026-01-01T00:00:00.000Z',
                 source: 'UKSBS',
