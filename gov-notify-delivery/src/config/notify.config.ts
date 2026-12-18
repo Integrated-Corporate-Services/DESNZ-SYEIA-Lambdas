@@ -10,15 +10,21 @@ function getSsmClient(): SSMClient {
   return ssmClient;
 }
 
+const SSM_PARAMETER_ARN = /^arn:aws[a-z-]*:ssm:[a-z0-9-]+:\d{12}:parameter\/.+$/;
+
+export function isSsmParameterArn(value: string): boolean {
+  return SSM_PARAMETER_ARN.test(value);
+}
+
 export async function getNotifyApiKey(now: number = Date.now()): Promise<string> {
   const direct = process.env[DELIVERY_ENV.NOTIFY_API_KEY]?.trim();
-  if (direct) return direct;
+  if (direct && !isSsmParameterArn(direct)) return direct;
 
   if (cachedApiKey && now - cachedApiKey.fetchedAt < DELIVERY_DEFAULTS.NOTIFY_API_KEY_CACHE_MS) {
     return cachedApiKey.value;
   }
 
-  const parameterName = process.env[DELIVERY_ENV.NOTIFY_API_KEY_PARAMETER]?.trim();
+  const parameterName = process.env[DELIVERY_ENV.NOTIFY_API_KEY_PARAMETER]?.trim() || direct;
   if (!parameterName) {
     throw new Error('Notify API key is not configured');
   }
