@@ -1,4 +1,4 @@
-import { PAYMENT_TABLE_PROVIDER } from '../util/paymentStatus.mapper';
+import { PAYMENT_TABLE_PROVIDER, WEBHOOK_STATUS } from '../util/paymentStatus.mapper';
 
 export const paymentQueries = {
   FIND_APPLICATION_BY_INVOICE_NUMBER: `
@@ -29,6 +29,16 @@ export const paymentQueries = {
       updated_by = $2
     WHERE webhook_id = $1
       AND status != 'PROCESSED'
+  `,
+
+  MARK_WEBHOOK_FAILED: `
+    UPDATE payment_webhooks
+    SET
+      status = '${WEBHOOK_STATUS.FAILED}',
+      updated_at = NOW(),
+      updated_by = $2
+    WHERE webhook_id = $1
+      AND status NOT IN ('${WEBHOOK_STATUS.PROCESSED}', '${WEBHOOK_STATUS.FAILED}')
   `,
 
   FIND_WEBHOOK_BY_ID: 'SELECT webhook_id, status FROM payment_webhooks WHERE webhook_id = $1',

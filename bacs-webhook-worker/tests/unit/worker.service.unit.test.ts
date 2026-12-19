@@ -2,6 +2,7 @@ jest.mock('../../src/repositories/payment.repository', () => ({
   paymentRepository: {
     updatePaymentStatus: jest.fn().mockResolvedValue(undefined),
     markWebhookProcessed: jest.fn().mockResolvedValue(undefined),
+    markWebhookFailed: jest.fn().mockResolvedValue(1),
     getPaymentStatus: jest.fn().mockResolvedValue(null),
     findApplicationByInvoiceNumber: jest.fn().mockResolvedValue(null),
     findApplicationDetailsByApplicationId: jest.fn().mockResolvedValue({ desnzReference: null, formType: null }),
@@ -41,14 +42,14 @@ function validEnvelopeBody(overrides: Record<string, unknown> = {}): string {
     source: 'BACS',
     webhookId: 'webhook-1',
     paymentId: 'payment-123',
-    eventType: 'PAYMENT_STATUS_UPDATED',
+    eventType: 'PAYMENT_STATUS_UPDATE',
     status: 'PAID',
     correlationId: 'correlation-1',
     receivedAt: '2026-01-01T00:00:00.000Z',
     payload: {
       event: {
         eventId: 'event-1',
-        eventType: 'PAYMENT_STATUS_UPDATED',
+        eventType: 'PAYMENT_STATUS_UPDATE',
         eventVersion: '1',
         occurredAt: '2026-01-01T00:00:00.000Z',
         source: 'UKSBS',
@@ -196,7 +197,7 @@ describe('workerService', () => {
         payload: {
           event: {
             eventId: 'event-1',
-            eventType: 'PAYMENT_STATUS_UPDATED',
+            eventType: 'PAYMENT_STATUS_UPDATE',
             eventVersion: '1',
             occurredAt: '2026-01-01T00:00:00.000Z',
             source: 'UKSBS',
@@ -258,7 +259,7 @@ describe('workerService', () => {
         payload: {
           event: {
             eventId: 'event-1',
-            eventType: 'PAYMENT_STATUS_UPDATED',
+            eventType: 'PAYMENT_STATUS_UPDATE',
             eventVersion: '1',
             occurredAt: '2026-01-01T00:00:00.000Z',
             source: 'UKSBS',
@@ -277,6 +278,49 @@ describe('workerService', () => {
       expect(paymentRepository.updatePaymentStatus).not.toHaveBeenCalled();
       expect(paymentRepository.markWebhookProcessed).not.toHaveBeenCalled();
       expect(applicationOutboxService.recordBacsPaymentEvent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['PAYMENT_FAILED', 'PAID'],
+      ['PAYMENT_RECEIVED', 'FAILED'],
+    ])('marks the webhook FAILED without touching the payment for eventType %s with status %s', async (eventType, status) => {
+      const body = validEnvelopeBody({
+        eventType,
+        status,
+        payload: {
+          event: {
+            eventId: 'event-1',
+            eventType,
+            eventVersion: '1',
+            occurredAt: '2026-01-01T00:00:00.000Z',
+            source: 'UKSBS',
+          },
+          callback: { deliveryId: 'delivery-1', attemptNumber: 1 },
+          payment: { paymentReference: 'txn-123' },
+          detail: { status, amount: 100, currency: 'GBP' },
+        },
+      });
+
+      const result = await workerService.processRecords([sqsRecord(body, 'msg-unsupported')]);
+
+      expect(result.processed).toBe(1);
+      expect(result.failed).toBe(0);
+      expect(paymentRepository.markWebhookFailed).toHaveBeenCalledWith('webhook-1', 'bacs-webhook-worker', 'unsupported_event_type');
+      expect(paymentRepository.findApplicationByInvoiceNumber).not.toHaveBeenCalled();
+      expect(paymentRepository.updatePaymentStatus).not.toHaveBeenCalled();
+      expect(paymentRepository.markWebhookProcessed).not.toHaveBeenCalled();
+      expect(applicationOutboxService.recordBacsPaymentEvent).not.toHaveBeenCalled();
+    });
+
+    it('fails the record so SQS can retry when marking an unsupported webhook FAILED errors', async () => {
+      (paymentRepository.markWebhookFailed as jest.Mock).mockRejectedValueOnce(new Error('connection lost'));
+
+      const result = await workerService.processRecords([
+        sqsRecord(validEnvelopeBody({ eventType: 'PAYMENT_FAILED' }), 'msg-mark-failed-error'),
+      ]);
+
+      expect(result.failed).toBe(1);
+      expect(paymentRepository.updatePaymentStatus).not.toHaveBeenCalled();
     });
   });
 });

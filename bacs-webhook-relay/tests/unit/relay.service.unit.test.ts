@@ -19,7 +19,7 @@ function row(overrides: Partial<PaymentWebhookRow> = {}): PaymentWebhookRow {
     webhook_id: 'wh_1',
     payment_id: 'pay_1',
     event_type: 'PAYMENT_STATUS_UPDATE',
-    status: 'pending',
+    status: 'PENDING',
     raw_payload: { ok: true },
     enqueued_at: null,
     created_by: 'BACS-webhook-receiver',

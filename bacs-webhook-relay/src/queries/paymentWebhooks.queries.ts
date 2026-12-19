@@ -18,7 +18,7 @@ export const SQL_SELECT_PENDING_FOR_RELAY = `
          enqueued_at, created_by, updated_by, correlation_id,
          created_at, updated_at
     FROM ${TABLES.PAYMENT_WEBHOOKS}
-   WHERE LOWER(status) = $1
+   WHERE UPPER(status) = $1
      AND created_by = $2
    ORDER BY created_at ASC
    LIMIT $3
@@ -44,7 +44,7 @@ export const SQL_UPDATE_AFTER_RELAY = `
          updated_at  = NOW(),
          updated_by  = $2
    WHERE webhook_id    = $3
-     AND LOWER(status) = $4
+     AND UPPER(status) = $4
 `;
 
 export async function updateAfterRelay(webhookId: string): Promise<number> {

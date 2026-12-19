@@ -5,7 +5,7 @@ import type { WorkerSummary, BacsWebhookRelayEnvelope, UkSbsWebhookPayload, Proc
 import { ValidationError, PaymentProcessingError } from '../errors/worker.errors';
 import { paymentRepository } from '../repositories/payment.repository';
 import { applicationOutboxService } from './applicationOutbox.service';
-import { mapUksbsStatusToPaymentStatus } from '../util/paymentStatus.mapper';
+import { mapUksbsStatusToPaymentStatus, SUPPORTED_BACS_EVENT_TYPE, WORKER_UPDATED_BY } from '../util/paymentStatus.mapper';
 
 const log = createLogger('worker.service.ts', LOG_CHILD_DOMAIN.WORKER_SERVICE);
 
@@ -247,6 +247,18 @@ async function processPayment(payment: ProcessablePayment, recordId: string): Pr
     status: payment.status,
   });
 
+  if (payment.eventType !== SUPPORTED_BACS_EVENT_TYPE) {
+    log.warn(METHOD.PROCESS_PAYMENT, LOG_MESSAGES.WEBHOOK_EVENT_TYPE_UNSUPPORTED, {
+      recordId,
+      webhookId: payment.webhookId,
+      eventType: payment.eventType,
+      uksbsStatus: payment.status,
+    }, LOG_EVENTS.WEBHOOK_REJECTED);
+    await paymentRepository.markWebhookFailed(payment.webhookId, WORKER_UPDATED_BY, 'unsupported_event_type');
+    log.end(METHOD.PROCESS_PAYMENT, { recordId, transactionId: payment.transactionId, outcome: 'rejected' });
+    return;
+  }
+
   const mappedStatus = mapUksbsStatusToPaymentStatus(payment.status);
   if (!mappedStatus) {
     log.warn(METHOD.PROCESS_PAYMENT, LOG_MESSAGES.PAYMENT_STATUS_UNMAPPED, {
@@ -294,7 +306,7 @@ async function processPayment(payment: ProcessablePayment, recordId: string): Pr
     );
   }
 
-  await paymentRepository.markWebhookProcessed(payment.webhookId, 'bacs-webhook-worker');
+  await paymentRepository.markWebhookProcessed(payment.webhookId, WORKER_UPDATED_BY);
 
   await applicationOutboxService.recordBacsPaymentEvent(
     { ...payment, status: mappedStatus },
